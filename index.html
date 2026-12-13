@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arbeitszeiterfassung</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e3e6eb;
+    --accent:#2f5fd0; --we:#f1f4fb; --pos:#15803d; --neg:#b91c1c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;position:sticky;top:0;z-index:5}
+  header h1{font-size:18px;margin:0 16px 0 0}
+  label.inline{display:flex;gap:6px;align-items:center;color:var(--muted)}
+  input,select,button{font:inherit;color:inherit}
+  input,select{border:1px solid var(--line);border-radius:6px;padding:5px 7px;background:#fff}
+  button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 11px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .spacer{flex:1}
+  main{max-width:1300px;margin:20px auto;padding:0 16px;display:grid;grid-template-columns:1fr 280px;gap:20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  table{border-collapse:collapse;width:100%}
+  th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+  th{font-size:12px;color:var(--muted);font-weight:600;background:#fafbfc;position:sticky;top:0;z-index:1}
+  tr.we td{background:var(--we)}
+  tr.today td:first-child{box-shadow:inset 3px 0 var(--accent)}
+  tr.mhead td{background:#e9eefb;font-weight:600;position:sticky;top:29px}
+  tr.mhead td.num{font-weight:700}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  td input[type=time]{width:92px}
+  td input.note{width:100%;min-width:120px}
+  td select{max-width:210px}
+  .wrap{overflow:auto;max-height:calc(100vh - 120px)}
+  aside .card{padding:14px 16px;margin-bottom:16px}
+  aside h2{font-size:14px;margin:0 0 10px}
+  .row{display:flex;justify-content:space-between;padding:3px 0}
+  .row b{font-variant-numeric:tabular-nums}
+  .big{font-size:22px}
+  .pos{color:var(--pos)} .neg{color:var(--neg)}
+  .muted{color:var(--muted);font-size:12px}
+  dialog{border:1px solid var(--line);border-radius:10px;padding:18px;max-width:720px;width:96%}
+  dialog h2{margin:0 0 12px;font-size:16px}
+  .grid{display:grid;grid-template-columns:1fr repeat(4,auto) auto;gap:6px 8px;align-items:center}
+  .grid b{font-size:12px;color:var(--muted)}
+  .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+  @media (max-width:900px){main{grid-template-columns:1fr}.wrap{max-height:none}tr.mhead td{position:static}}
+  @media print{
+    header button, header .noprint, aside .noprint{display:none}
+    header{position:static;border:0}
+    main{grid-template-columns:1fr;margin:0}
+    .wrap{max-height:none;overflow:visible}
+    th,tr.mhead td{position:static}
+    input,select{border:0;padding:0;-webkit-appearance:none;appearance:none;background:transparent}
+    body{background:#fff;font-size:11px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Arbeitszeiterfassung</h1>
+  <label class="inline">Name <input id="name" placeholder="Vor- und Nachname"></label>
+  <label class="inline">Zeitraum <select id="month"></select></label>
+  <span class="spacer"></span>
+  <button id="btnSettings" class="noprint">Einstellungen</button>
+  <button id="btnCsv" class="noprint">CSV export</button>
+  <button id="btnBackup" class="noprint">Backup</button>
+  <button id="btnImport" class="noprint">Import</button>
+  <button id="btnPrint" class="primary noprint">Drucken / PDF</button>
+  <input type="file" id="fileImport" accept=".json" hidden>
+</header>
+
+<main>
+  <section class="card">
+    <div class="wrap">
+      <table>
+        <thead><tr>
+          <th>Datum</th><th>Tag</th><th>Schicht</th><th>Beginn</th><th>Ende</th>
+          <th>Pause von</th><th>Pause bis</th><th>Überstunden</th><th>Bemerkung</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2 id="sumTitle">Übersicht</h2>
+      <div class="row"><span>Überstunden</span><b id="sOver" class="big">0,00</b></div>
+      <div class="row"><span>Gearbeitete Stunden</span><b id="sIst">0,00</b></div>
+      <div class="row"><span>Soll (eingetragene Tage)</span><b id="sSoll">0,00</b></div>
+      <p class="muted">Überstunden pro Tag = gearbeitete Stunden − Sollstunden. Am Wochenende zählt jede Stunde als Überstunde. Ü-Abbau zieht die Sollstunden ab.</p>
+    </div>
+    <div class="card">
+      <h2>Schichten</h2>
+      <div id="counts"></div>
+    </div>
+    <div class="card noprint">
+      <button id="btnClear" style="width:100%">Zeitraum leeren</button>
+      <p class="muted">Daten werden nur in diesem Browser gespeichert. Regelmäßig „Backup“ machen.</p>
+    </div>
+  </aside>
+</main>
+
+<dialog id="dlg">
+  <h2>Einstellungen</h2>
+  <label class="inline" style="margin-bottom:12px">Sollstunden pro Tag (Mo–Fr)
+    <input id="soll" type="number" step="0.25" min="0" style="width:80px">
+  </label>
+  <p class="muted">Standardzeiten werden beim Auswählen der Schicht automatisch eingetragen. „Gutschrift“ = Tag zählt mit den Sollstunden, ohne Zeiten (z. B. Urlaub, Krank).</p>
+  <div class="grid" id="settingsGrid">
+    <b>Schicht</b><b>Beginn</b><b>Ende</b><b>Pause von</b><b>Pause bis</b><b>Gutschrift</b>
+  </div>
+  <div class="actions">
+    <button id="dlgCancel">Abbrechen</button>
+    <button id="dlgSave" class="primary">Speichern</button>
+  </div>
+</dialog>
+
+<script>
+const SHIFTS = ["Frühschicht","Spätschicht","Nachtschicht","Nachtschicht/Zusatz",
+  "Wochenende Dienst Kassel","Wochenende Dienst Damme",
+  "Telefonbereitschaft","Urlaub","Geschäftsreise mit Übernachtung","Geschäftsreise ohne Übernachtung",
+  "Krank","Feiertag Dienst","Training","Feiertag","Ü-Abbau","zusätzliche Schicht","Sonstiges"];
+
+const MONTHS = ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
+const DAYS = ["So","Mo","Di","Mi","Do","Fr","Sa"];
+const YEARS = [2026, 2027];
+const KEY = "arbeitszeit_v1";
+const TIME_FIELDS = ["start","end","pStart","pEnd"];
+
+const DEFAULT_SETTINGS = {
+  soll: 8,
+  shifts: {
+    "Frühschicht":{start:"06:00",end:"14:30",pStart:"10:00",pEnd:"10:30",credit:false},
+    "Spätschicht":{start:"14:00",end:"22:30",pStart:"18:00",pEnd:"18:30",credit:false},
+    "Nachtschicht":{start:"22:00",end:"06:30",pStart:"02:00",pEnd:"02:30",credit:false},
+    "Urlaub":{credit:true},
+    "Krank":{credit:true},
+    "Feiertag":{credit:true}
+  }
+};
+
+let state = load();
+function load(){
+  try{
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if(s && s.entries) { s.settings = Object.assign({}, structuredClone(DEFAULT_SETTINGS), s.settings); return s; }
+  }catch(e){}
+  return {name:"", settings:structuredClone(DEFAULT_SETTINGS), entries:{}};
+}
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,"0");
+const fmt = h => h.toFixed(2).replace(".",",");
+const fmtSigned = h => (h>0?"+":"") + fmt(h);
+const shiftCfg = s => state.settings.shifts[s] || {credit:false};
+const isWorkday = key => { const [y,m,d]=key.split("-").map(Number); const w=new Date(y,m-1,d).getDay(); return w>0&&w<6; };
+const isYear = v => !v.includes("-");
+
+// Zeitraum-Auswahl: ganzes Jahr + Monate
+(function initPeriods(){
+  const sel = $("month");
+  for(const y of YEARS){
+    const g = document.createElement("optgroup"); g.label = y;
+    g.appendChild(new Option(`Ganzes Jahr ${y}`, String(y)));
+    for(let m=0;m<12;m++) g.appendChild(new Option(`${MONTHS[m]} ${y}`, `${y}-${pad(m+1)}`));
+    sel.appendChild(g);
+  }
+  const has = v => [...sel.options].some(o=>o.value===v);
+  const now = new Date(), cur = `${now.getFullYear()}-${pad(now.getMonth()+1)}`;
+  sel.value = state.lastMonth && has(state.lastMonth) ? state.lastMonth : (has(cur) ? cur : "2026-01");
+})();
+$("name").value = state.name || "";
+
+function span(a, b){                       // Minuten von a bis b, über Mitternacht erlaubt
+  if(!a || !b) return 0;
+  const [ah,am]=a.split(":").map(Number), [bh,bm]=b.split(":").map(Number);
+  let m = (bh*60+bm)-(ah*60+am); if(m<0) m+=1440; return m;
+}
+function hoursOf(e){
+  if(!e) return 0;
+  if(e.shift && shiftCfg(e.shift).credit && !e.start && !e.end) return Number(state.settings.soll)||0;
+  if(!e.start || !e.end) return 0;
+  let mins = span(e.start, e.end) || 0;
+  if(mins===0) mins = 1440;
+  mins -= (e.pStart && e.pEnd) ? span(e.pStart, e.pEnd) : (Number(e.pause)||0);
+  return Math.max(0, mins/60);
+}
+function overOf(key, e){
+  if(!e || !e.shift && !e.start && !e.end) return null;
+  return hoursOf(e) - (isWorkday(key) ? (Number(state.settings.soll)||0) : 0);
+}
+function setOverCell(td, v){
+  td.textContent = v===null ? "" : fmtSigned(v);
+  td.className = "num ov " + (v===null ? "" : v>0 ? "pos" : v<0 ? "neg" : "");
+}
+
+function monthsInView(){
+  const v = $("month").value;
+  if(isYear(v)) return Array.from({length:12},(_,i)=>[Number(v), i+1]);
+  const [y,m] = v.split("-").map(Number); return [[y,m]];
+}
+
+function render(){
+  const tb = $("tbody"); tb.innerHTML = "";
+  const year = isYear($("month").value);
+  const todayStr = new Date().toISOString().slice(0,10);
+  for(const [y,m] of monthsInView()){
+    if(year){
+      const h = document.createElement("tr"); h.className = "mhead"; h.dataset.month = `${y}-${pad(m)}`;
+      h.innerHTML = `<td colspan="7">${MONTHS[m-1]} ${y}</td><td class="num msum"></td><td></td>`;
+      tb.appendChild(h);
+    }
+    const days = new Date(y,m,0).getDate();
+    for(let d=1; d<=days; d++){
+      const date = new Date(y,m-1,d), key = `${y}-${pad(m)}-${pad(d)}`;
+      const e = state.entries[key] || {};
+      const tr = document.createElement("tr");
+      const wd = date.getDay();
+      if(wd===0||wd===6) tr.classList.add("we");
+      if(key===todayStr) tr.classList.add("today");
+      tr.innerHTML = `
+        <td>${pad(d)}.${pad(m)}.${y}</td><td>${DAYS[wd]}</td>
+        <td><select data-f="shift"><option value=""></option>${SHIFTS.map(s=>`<option${s===e.shift?" selected":""}>${s}</option>`).join("")}</select></td>
+        ${TIME_FIELDS.map(f=>`<td><input type="time" data-f="${f}" value="${e[f]||""}"></td>`).join("")}
+        <td class="num ov"></td>
+        <td><input class="note" data-f="note" value="${(e.note||"").replace(/"/g,"&quot;")}"></td>`;
+      setOverCell(tr.querySelector(".ov"), overOf(key, state.entries[key]));
+      tr.addEventListener("input", ev => onEdit(key, tr, ev.target));
+      tb.appendChild(tr);
+    }
+  }
+  summary();
+}
+
+function onEdit(key, tr, el){
+  const f = el.dataset.f; if(!f) return;
+  const e = state.entries[key] || (state.entries[key] = {});
+  e[f] = el.value;
+  if(f==="pStart"||f==="pEnd") delete e.pause;
+  if(f==="shift"){
+    const c = shiftCfg(el.value);
+    if(c.start || c.end || c.credit){
+      for(const t of TIME_FIELDS){ e[t] = c[t]||""; tr.querySelector(`[data-f=${t}]`).value = e[t]; }
+      delete e.pause;
+    }
+  }
+  if(!e.shift && TIME_FIELDS.every(t=>!e[t]) && !e.note) delete state.entries[key];
+  setOverCell(tr.querySelector(".ov"), overOf(key, state.entries[key]));
+  save(); summary();
+}
+
+function periodEntries(){
+  const p = $("month").value + "-";
+  return Object.entries(state.entries).filter(([k])=>k.startsWith(p)).sort();
+}
+
+function summary(){
+  const v = $("month").value;
+  $("sumTitle").textContent = isYear(v) ? `Übersicht ${v}` : "Monatsübersicht";
+  let ist = 0, soll = 0, over = 0; const counts = {}, perMonth = {};
+  for(const [k,e] of periodEntries()){
+    const o = overOf(k,e);
+    ist += hoursOf(e);
+    if(o!==null){ over += o; soll += hoursOf(e) - o; perMonth[k.slice(0,7)] = (perMonth[k.slice(0,7)]||0) + o; }
+    if(e.shift) counts[e.shift]=(counts[e.shift]||0)+1;
+  }
+  $("sIst").textContent = fmt(ist); $("sSoll").textContent = fmt(soll);
+  $("sOver").textContent = fmtSigned(over);
+  $("sOver").className = "big " + (over>0?"pos":over<0?"neg":"");
+  document.querySelectorAll("tr.mhead").forEach(r=>{
+    const s = perMonth[r.dataset.month], td = r.querySelector(".msum");
+    td.textContent = s===undefined ? "" : fmtSigned(s);
+    td.className = "num msum " + (s>0?"pos":s<0?"neg":"");
+  });
+  $("counts").innerHTML = Object.keys(counts).length
+    ? SHIFTS.filter(s=>counts[s]).map(s=>`<div class="row"><span>${s}</span><b>${counts[s]}</b></div>`).join("")
+    : `<p class="muted">Noch keine Einträge.</p>`;
+}
+
+$("month").onchange = () => { state.lastMonth = $("month").value; save(); render(); };
+$("name").oninput = () => { state.name = $("name").value; save(); };
+$("btnPrint").onclick = () => window.print();
+$("btnClear").onclick = () => {
+  const label = $("month").selectedOptions[0].textContent;
+  if(!confirm(`Alle Einträge für „${label}“ löschen?`)) return;
+  for(const [k] of periodEntries()) delete state.entries[k];
+  save(); render();
+};
+
+// CSV (Excel-freundlich: Semikolon + BOM)
+$("btnCsv").onclick = () => {
+  const rows = [["Datum","Tag","Schicht","Beginn","Ende","Pause von","Pause bis","Stunden","Überstunden","Bemerkung"]];
+  for(const [k,e] of periodEntries()){
+    const [y,m,d] = k.split("-"); const o = overOf(k,e);
+    rows.push([`${d}.${m}.${y}`, DAYS[new Date(+y,m-1,+d).getDay()], e.shift||"", e.start||"", e.end||"",
+      e.pStart||"", e.pEnd||"", fmt(hoursOf(e)), o===null?"":fmt(o), e.note||""]);
+  }
+  const csv = "﻿" + rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\r\n");
+  download(csv, `Arbeitszeit_${$("month").value}.csv`, "text/csv");
+};
+$("btnBackup").onclick = () => download(JSON.stringify(state,null,1), `Arbeitszeit_Backup_${new Date().toISOString().slice(0,10)}.json`, "application/json");
+$("btnImport").onclick = () => $("fileImport").click();
+$("fileImport").onchange = async ev => {
+  const f = ev.target.files[0]; if(!f) return;
+  try{
+    const s = JSON.parse(await f.text());
+    if(!s.entries) throw 0;
+    if(!confirm("Backup importieren? Aktuelle Daten werden ersetzt.")) return;
+    state = s; state.settings = Object.assign({}, structuredClone(DEFAULT_SETTINGS), s.settings);
+    $("name").value = state.name || ""; save(); render();
+  }catch(e){ alert("Ungültige Backup-Datei."); }
+  ev.target.value = "";
+};
+function download(text, name, type){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text],{type})); a.download = name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+}
+
+// Einstellungen
+$("btnSettings").onclick = () => {
+  $("soll").value = state.settings.soll;
+  const g = $("settingsGrid");
+  g.querySelectorAll(".dyn").forEach(n=>n.remove());
+  for(const s of SHIFTS){
+    const c = shiftCfg(s);
+    g.insertAdjacentHTML("beforeend",
+      `<span class="dyn">${s}</span>` +
+      TIME_FIELDS.map(f=>`<input class="dyn" type="time" data-s="${s}" data-k="${f}" value="${c[f]||""}">`).join("") +
+      `<input class="dyn" type="checkbox" data-s="${s}" data-k="credit" ${c.credit?"checked":""}>`);
+  }
+  $("dlg").showModal();
+};
+$("dlgCancel").onclick = () => $("dlg").close();
+$("dlgSave").onclick = () => {
+  state.settings.soll = Number($("soll").value)||0;
+  const sh = {};
+  $("settingsGrid").querySelectorAll("[data-s]").forEach(el=>{
+    const s = el.dataset.s; sh[s] = sh[s] || {credit:false};
+    sh[s][el.dataset.k] = el.type==="checkbox" ? el.checked : el.value;
+  });
+  for(const s in sh) if(TIME_FIELDS.every(f=>!sh[s][f]) && !sh[s].credit) delete sh[s];
+  state.settings.shifts = sh;
+  save(); $("dlg").close(); render();
+};
+
+render();
+</script>
+</body>
+</html>
