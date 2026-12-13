@@ -4,36 +4,44 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arbeitszeiterfassung</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
   :root{
     --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e3e6eb;
     --accent:#2f5fd0; --we:#f1f4fb; --pos:#15803d; --neg:#b91c1c;
   }
   *{box-sizing:border-box}
-  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
-  header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;position:sticky;top:0;z-index:5}
-  header h1{font-size:18px;margin:0 16px 0 0}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;position:sticky;top:0;z-index:5}
+  header h1{font-size:18px;margin:0 10px 0 0}
   label.inline{display:flex;gap:6px;align-items:center;color:var(--muted)}
   input,select,button{font:inherit;color:inherit}
-  input,select{border:1px solid var(--line);border-radius:6px;padding:5px 7px;background:#fff}
-  button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 11px;cursor:pointer}
+  input,select{border:1px solid var(--line);border-radius:7px;padding:6px 9px;background:#fff;min-height:38px}
+  input:focus,select:focus{outline:2px solid #c9d6f6;border-color:var(--accent)}
+  header input{width:150px}
+  button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:8px 13px;cursor:pointer;min-height:38px}
   button:hover{border-color:var(--accent)}
   button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
   .spacer{flex:1}
-  main{max-width:1300px;margin:20px auto;padding:0 16px;display:grid;grid-template-columns:1fr 280px;gap:20px}
+  main{max-width:1500px;margin:20px auto;padding:0 16px;display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:20px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-  table{border-collapse:collapse;width:100%}
-  th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-  th{font-size:12px;color:var(--muted);font-weight:600;background:#fafbfc;position:sticky;top:0;z-index:1}
+
+  /* Tabelle: Spalten passen sich an, Eingabefelder füllen ihre Zelle */
+  table{border-collapse:collapse;width:100%;min-width:1050px;table-layout:auto}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+  th{font-size:12px;color:var(--muted);font-weight:600;background:#fafbfc;position:sticky;top:0;z-index:1;white-space:nowrap}
+  td{white-space:nowrap}
+  td input,td select{width:100%}
+  td.c-shift{min-width:200px;width:22%}
+  td.c-time{min-width:115px;width:10%}
+  td.c-note{min-width:160px;width:20%}
+  td.c-over{min-width:90px}
   tr.we td{background:var(--we)}
   tr.today td:first-child{box-shadow:inset 3px 0 var(--accent)}
-  tr.mhead td{background:#e9eefb;font-weight:600;position:sticky;top:29px}
-  tr.mhead td.num{font-weight:700}
-  td.num{text-align:right;font-variant-numeric:tabular-nums}
-  td input[type=time]{width:92px}
-  td input.note{width:100%;min-width:120px}
-  td select{max-width:210px}
-  .wrap{overflow:auto;max-height:calc(100vh - 120px)}
+  tr.mhead td{background:#e9eefb;font-weight:600}
+  td.num{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+  .wrap{overflow:auto;max-height:calc(100vh - 130px)}
+
   aside .card{padding:14px 16px;margin-bottom:16px}
   aside h2{font-size:14px;margin:0 0 10px}
   .row{display:flex;justify-content:space-between;padding:3px 0}
@@ -41,19 +49,40 @@
   .big{font-size:22px}
   .pos{color:var(--pos)} .neg{color:var(--neg)}
   .muted{color:var(--muted);font-size:12px}
-  dialog{border:1px solid var(--line);border-radius:10px;padding:18px;max-width:720px;width:96%}
+  dialog{border:1px solid var(--line);border-radius:10px;padding:18px;max-width:760px;width:96%}
   dialog h2{margin:0 0 12px;font-size:16px}
-  .grid{display:grid;grid-template-columns:1fr repeat(4,auto) auto;gap:6px 8px;align-items:center}
+  .grid{display:grid;grid-template-columns:1fr repeat(4,minmax(100px,auto)) auto;gap:6px 8px;align-items:center}
   .grid b{font-size:12px;color:var(--muted)}
   .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
-  @media (max-width:900px){main{grid-template-columns:1fr}.wrap{max-height:none}tr.mhead td{position:static}}
+
+  @media (max-width:1000px){ main{grid-template-columns:1fr} .wrap{max-height:none} }
+
+  /* Handy: jede Zeile wird eine Karte */
+  @media (max-width:700px){
+    header{position:static;padding:12px}
+    header input,header select,label.inline{width:100%}
+    label.inline{flex-direction:column;align-items:stretch;gap:2px}
+    main{padding:0 8px;margin-top:10px}
+    table{min-width:0}
+    thead{display:none}
+    table,tbody,tr,td{display:block;width:100%}
+    tr.day{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+    tr.day td{border:0;padding:0;min-width:0;width:auto;background:transparent!important}
+    tr.we{background:var(--we)}
+    tr.day td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
+    tr.day td.c-date{font-weight:600}
+    tr.day td.c-shift,tr.day td.c-note{grid-column:1 / -1}
+    tr.day td.num{text-align:left}
+    tr.mhead td{padding:10px 12px}
+  }
   @media print{
-    header button, header .noprint, aside .noprint{display:none}
+    header button, .noprint{display:none!important}
     header{position:static;border:0}
     main{grid-template-columns:1fr;margin:0}
     .wrap{max-height:none;overflow:visible}
-    th,tr.mhead td{position:static}
-    input,select{border:0;padding:0;-webkit-appearance:none;appearance:none;background:transparent}
+    table{min-width:0}
+    th{position:static}
+    input,select{border:0;padding:0;min-height:0;-webkit-appearance:none;appearance:none;background:transparent}
     body{background:#fff;font-size:11px}
   }
 </style>
@@ -61,15 +90,15 @@
 <body>
 <header>
   <h1>Arbeitszeiterfassung</h1>
-  <label class="inline">Name <input id="name" placeholder="Vor- und Nachname"></label>
+  <label class="inline">Vorname <input id="vorname" autocomplete="given-name"></label>
+  <label class="inline">Nachname <input id="nachname" autocomplete="family-name"></label>
   <label class="inline">Zeitraum <select id="month"></select></label>
   <span class="spacer"></span>
   <button id="btnSettings" class="noprint">Einstellungen</button>
-  <button id="btnCsv" class="noprint">CSV export</button>
-  <button id="btnBackup" class="noprint">Backup</button>
-  <button id="btnImport" class="noprint">Import</button>
+  <button id="btnImport" class="noprint">Excel importieren</button>
+  <button id="btnExport" class="noprint">Excel exportieren</button>
   <button id="btnPrint" class="primary noprint">Drucken / PDF</button>
-  <input type="file" id="fileImport" accept=".json" hidden>
+  <input type="file" id="fileImport" accept=".xlsx,.xls" hidden>
 </header>
 
 <main>
@@ -99,7 +128,7 @@
     </div>
     <div class="card noprint">
       <button id="btnClear" style="width:100%">Zeitraum leeren</button>
-      <p class="muted">Daten werden nur in diesem Browser gespeichert. Regelmäßig „Backup“ machen.</p>
+      <p class="muted">Daten werden in diesem Browser gespeichert. Mit „Excel exportieren“ sicherst du sie, mit „Excel importieren“ holst du sie zurück.</p>
     </div>
   </aside>
 </main>
@@ -107,7 +136,7 @@
 <dialog id="dlg">
   <h2>Einstellungen</h2>
   <label class="inline" style="margin-bottom:12px">Sollstunden pro Tag (Mo–Fr)
-    <input id="soll" type="number" step="0.25" min="0" style="width:80px">
+    <input id="soll" type="number" step="0.25" min="0" style="width:90px">
   </label>
   <p class="muted">Standardzeiten werden beim Auswählen der Schicht automatisch eingetragen. „Gutschrift“ = Tag zählt mit den Sollstunden, ohne Zeiten (z. B. Urlaub, Krank).</p>
   <div class="grid" id="settingsGrid">
@@ -130,6 +159,8 @@ const DAYS = ["So","Mo","Di","Mi","Do","Fr","Sa"];
 const YEARS = [2026, 2027];
 const KEY = "arbeitszeit_v1";
 const TIME_FIELDS = ["start","end","pStart","pEnd"];
+const TIME_LABELS = {start:"Beginn",end:"Ende",pStart:"Pause von",pEnd:"Pause bis"};
+const XL_HEAD = ["Datum","Tag","Schicht","Beginn","Ende","Pause von","Pause bis","Stunden","Überstunden","Bemerkung"];
 
 const DEFAULT_SETTINGS = {
   soll: 8,
@@ -147,9 +178,16 @@ let state = load();
 function load(){
   try{
     const s = JSON.parse(localStorage.getItem(KEY));
-    if(s && s.entries) { s.settings = Object.assign({}, structuredClone(DEFAULT_SETTINGS), s.settings); return s; }
+    if(s && s.entries){
+      s.settings = Object.assign({}, structuredClone(DEFAULT_SETTINGS), s.settings);
+      if(s.name && !s.vorname && !s.nachname){          // alte Version: ein Namensfeld
+        const p = s.name.trim().split(/\s+/); s.vorname = p.shift()||""; s.nachname = p.join(" ");
+      }
+      delete s.name;
+      return s;
+    }
   }catch(e){}
-  return {name:"", settings:structuredClone(DEFAULT_SETTINGS), entries:{}};
+  return {vorname:"", nachname:"", settings:structuredClone(DEFAULT_SETTINGS), entries:{}};
 }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
 
@@ -157,6 +195,7 @@ const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2,"0");
 const fmt = h => h.toFixed(2).replace(".",",");
 const fmtSigned = h => (h>0?"+":"") + fmt(h);
+const esc = s => String(s??"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
 const shiftCfg = s => state.settings.shifts[s] || {credit:false};
 const isWorkday = key => { const [y,m,d]=key.split("-").map(Number); const w=new Date(y,m-1,d).getDay(); return w>0&&w<6; };
 const isYear = v => !v.includes("-");
@@ -174,7 +213,8 @@ const isYear = v => !v.includes("-");
   const now = new Date(), cur = `${now.getFullYear()}-${pad(now.getMonth()+1)}`;
   sel.value = state.lastMonth && has(state.lastMonth) ? state.lastMonth : (has(cur) ? cur : "2026-01");
 })();
-$("name").value = state.name || "";
+$("vorname").value = state.vorname || "";
+$("nachname").value = state.nachname || "";
 
 function span(a, b){                       // Minuten von a bis b, über Mitternacht erlaubt
   if(!a || !b) return 0;
@@ -185,7 +225,7 @@ function hoursOf(e){
   if(!e) return 0;
   if(e.shift && shiftCfg(e.shift).credit && !e.start && !e.end) return Number(state.settings.soll)||0;
   if(!e.start || !e.end) return 0;
-  let mins = span(e.start, e.end) || 0;
+  let mins = span(e.start, e.end);
   if(mins===0) mins = 1440;
   mins -= (e.pStart && e.pEnd) ? span(e.pStart, e.pEnd) : (Number(e.pause)||0);
   return Math.max(0, mins/60);
@@ -196,11 +236,11 @@ function overOf(key, e){
 }
 function setOverCell(td, v){
   td.textContent = v===null ? "" : fmtSigned(v);
-  td.className = "num ov " + (v===null ? "" : v>0 ? "pos" : v<0 ? "neg" : "");
+  td.classList.remove("pos","neg");
+  if(v>0) td.classList.add("pos"); else if(v<0) td.classList.add("neg");
 }
 
-function monthsInView(){
-  const v = $("month").value;
+function monthsOf(v){
   if(isYear(v)) return Array.from({length:12},(_,i)=>[Number(v), i+1]);
   const [y,m] = v.split("-").map(Number); return [[y,m]];
 }
@@ -209,7 +249,7 @@ function render(){
   const tb = $("tbody"); tb.innerHTML = "";
   const year = isYear($("month").value);
   const todayStr = new Date().toISOString().slice(0,10);
-  for(const [y,m] of monthsInView()){
+  for(const [y,m] of monthsOf($("month").value)){
     if(year){
       const h = document.createElement("tr"); h.className = "mhead"; h.dataset.month = `${y}-${pad(m)}`;
       h.innerHTML = `<td colspan="7">${MONTHS[m-1]} ${y}</td><td class="num msum"></td><td></td>`;
@@ -220,21 +260,27 @@ function render(){
       const date = new Date(y,m-1,d), key = `${y}-${pad(m)}-${pad(d)}`;
       const e = state.entries[key] || {};
       const tr = document.createElement("tr");
+      tr.className = "day";
       const wd = date.getDay();
       if(wd===0||wd===6) tr.classList.add("we");
       if(key===todayStr) tr.classList.add("today");
       tr.innerHTML = `
-        <td>${pad(d)}.${pad(m)}.${y}</td><td>${DAYS[wd]}</td>
-        <td><select data-f="shift"><option value=""></option>${SHIFTS.map(s=>`<option${s===e.shift?" selected":""}>${s}</option>`).join("")}</select></td>
-        ${TIME_FIELDS.map(f=>`<td><input type="time" data-f="${f}" value="${e[f]||""}"></td>`).join("")}
-        <td class="num ov"></td>
-        <td><input class="note" data-f="note" value="${(e.note||"").replace(/"/g,"&quot;")}"></td>`;
+        <td class="c-date">${pad(d)}.${pad(m)}.${y}</td><td>${DAYS[wd]}</td>
+        <td class="c-shift" data-l="Schicht"><select data-f="shift"><option value=""></option>${SHIFTS.map(s=>`<option${s===e.shift?" selected":""}>${s}</option>`).join("")}</select></td>
+        ${TIME_FIELDS.map(f=>`<td class="c-time" data-l="${TIME_LABELS[f]}"><input type="time" data-f="${f}" value="${e[f]||""}"></td>`).join("")}
+        <td class="num c-over ov" data-l="Überstunden"></td>
+        <td class="c-note" data-l="Bemerkung"><input data-f="note" value="${esc(e.note)}"></td>`;
       setOverCell(tr.querySelector(".ov"), overOf(key, state.entries[key]));
       tr.addEventListener("input", ev => onEdit(key, tr, ev.target));
       tb.appendChild(tr);
     }
   }
   summary();
+}
+
+function cleanEntry(key){
+  const e = state.entries[key];
+  if(e && !e.shift && TIME_FIELDS.every(t=>!e[t]) && !e.note) delete state.entries[key];
 }
 
 function onEdit(key, tr, el){
@@ -249,7 +295,7 @@ function onEdit(key, tr, el){
       delete e.pause;
     }
   }
-  if(!e.shift && TIME_FIELDS.every(t=>!e[t]) && !e.note) delete state.entries[key];
+  cleanEntry(key);
   setOverCell(tr.querySelector(".ov"), overOf(key, state.entries[key]));
   save(); summary();
 }
@@ -283,7 +329,8 @@ function summary(){
 }
 
 $("month").onchange = () => { state.lastMonth = $("month").value; save(); render(); };
-$("name").oninput = () => { state.name = $("name").value; save(); };
+$("vorname").oninput = () => { state.vorname = $("vorname").value; save(); };
+$("nachname").oninput = () => { state.nachname = $("nachname").value; save(); };
 $("btnPrint").onclick = () => window.print();
 $("btnClear").onclick = () => {
   const label = $("month").selectedOptions[0].textContent;
@@ -292,35 +339,118 @@ $("btnClear").onclick = () => {
   save(); render();
 };
 
-// CSV (Excel-freundlich: Semikolon + BOM)
-$("btnCsv").onclick = () => {
-  const rows = [["Datum","Tag","Schicht","Beginn","Ende","Pause von","Pause bis","Stunden","Überstunden","Bemerkung"]];
-  for(const [k,e] of periodEntries()){
-    const [y,m,d] = k.split("-"); const o = overOf(k,e);
-    rows.push([`${d}.${m}.${y}`, DAYS[new Date(+y,m-1,+d).getDay()], e.shift||"", e.start||"", e.end||"",
-      e.pStart||"", e.pEnd||"", fmt(hoursOf(e)), o===null?"":fmt(o), e.note||""]);
+/* ---------- Excel Export ----------
+   Pro Monat ein Blatt. Kopf: Vorname / Nachname / Monat, ab Zeile 5 die Tabelle.
+   Genau dieses Format liest der Import wieder ein. */
+function monthSheet(y, m){
+  const aoa = [
+    ["Vorname", state.vorname||""],
+    ["Nachname", state.nachname||""],
+    ["Monat", `${MONTHS[m-1]} ${y}`],
+    [],
+    XL_HEAD
+  ];
+  let sumH = 0, sumO = 0;
+  for(let d=1; d<=new Date(y,m,0).getDate(); d++){
+    const key = `${y}-${pad(m)}-${pad(d)}`, e = state.entries[key] || {};
+    const o = overOf(key, state.entries[key]), h = hoursOf(state.entries[key]);
+    sumH += h; if(o!==null) sumO += o;
+    aoa.push([`${pad(d)}.${pad(m)}.${y}`, DAYS[new Date(y,m-1,d).getDay()], e.shift||"",
+      e.start||"", e.end||"", e.pStart||"", e.pEnd||"",
+      h ? +h.toFixed(2) : "", o===null ? "" : +o.toFixed(2), e.note||""]);
   }
-  const csv = "﻿" + rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\r\n");
-  download(csv, `Arbeitszeit_${$("month").value}.csv`, "text/csv");
+  aoa.push([], ["Summe","","","","","","", +sumH.toFixed(2), +sumO.toFixed(2), ""]);
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = [{wch:12},{wch:5},{wch:32},{wch:8},{wch:8},{wch:10},{wch:10},{wch:9},{wch:12},{wch:30}];
+  return {ws, sumH, sumO};
+}
+
+$("btnExport").onclick = () => {
+  if(typeof XLSX === "undefined") return alert("Excel-Bibliothek konnte nicht geladen werden (Internet nötig).");
+  const v = $("month").value, wb = XLSX.utils.book_new();
+  const overview = [["Vorname", state.vorname||""],["Nachname", state.nachname||""],[],["Monat","Stunden","Überstunden"]];
+  for(const [y,m] of monthsOf(v)){
+    const {ws, sumH, sumO} = monthSheet(y, m);
+    XLSX.utils.book_append_sheet(wb, ws, `${MONTHS[m-1]} ${y}`.slice(0,31));
+    overview.push([`${MONTHS[m-1]} ${y}`, +sumH.toFixed(2), +sumO.toFixed(2)]);
+  }
+  if(isYear(v)){
+    const tot = overview.slice(4).reduce((a,r)=>[a[0]+r[1], a[1]+r[2]],[0,0]);
+    overview.push([], ["Gesamt", +tot[0].toFixed(2), +tot[1].toFixed(2)]);
+    const ws = XLSX.utils.aoa_to_sheet(overview);
+    ws["!cols"] = [{wch:18},{wch:10},{wch:12}];
+    XLSX.utils.book_append_sheet(wb, ws, "Übersicht");
+    wb.SheetNames.unshift(wb.SheetNames.pop());   // Übersicht zuerst
+  }
+  const name = [state.nachname, state.vorname].filter(Boolean).join("_");
+  XLSX.writeFile(wb, `Arbeitszeit_${v}${name ? "_" + name : ""}.xlsx`.replace(/\s+/g,"_"));
 };
-$("btnBackup").onclick = () => download(JSON.stringify(state,null,1), `Arbeitszeit_Backup_${new Date().toISOString().slice(0,10)}.json`, "application/json");
-$("btnImport").onclick = () => $("fileImport").click();
+
+/* ---------- Excel Import ---------- */
+function toTime(v){
+  if(v===undefined || v===null || v==="") return "";
+  if(v instanceof Date) return `${pad(v.getHours())}:${pad(v.getMinutes())}`;
+  if(typeof v === "number"){                       // Excel-Zeit als Bruchteil eines Tages
+    const mins = Math.round((v % 1) * 1440) % 1440; return `${pad(Math.floor(mins/60))}:${pad(mins%60)}`;
+  }
+  const m = String(v).trim().match(/^(\d{1,2})[:.](\d{2})/);
+  return m ? `${pad(+m[1])}:${m[2]}` : "";
+}
+function toKey(v){
+  if(v instanceof Date) return `${v.getFullYear()}-${pad(v.getMonth()+1)}-${pad(v.getDate())}`;
+  if(typeof v === "number"){                       // Excel-Datumszahl
+    const d = new Date(Math.round((v - 25569) * 86400000));
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`;
+  }
+  const m = String(v||"").trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  return m ? `${m[3]}-${pad(+m[2])}-${pad(+m[1])}` : null;
+}
+
+$("btnImport").onclick = () => {
+  if(typeof XLSX === "undefined") return alert("Excel-Bibliothek konnte nicht geladen werden (Internet nötig).");
+  $("fileImport").click();
+};
 $("fileImport").onchange = async ev => {
   const f = ev.target.files[0]; if(!f) return;
-  try{
-    const s = JSON.parse(await f.text());
-    if(!s.entries) throw 0;
-    if(!confirm("Backup importieren? Aktuelle Daten werden ersetzt.")) return;
-    state = s; state.settings = Object.assign({}, structuredClone(DEFAULT_SETTINGS), s.settings);
-    $("name").value = state.name || ""; save(); render();
-  }catch(e){ alert("Ungültige Backup-Datei."); }
   ev.target.value = "";
+  try{
+    const wb = XLSX.read(await f.arrayBuffer(), {cellDates:true});
+    const found = {}; let vor = null, nach = null;
+    for(const sn of wb.SheetNames){
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, raw:true, defval:""});
+      let col = null;
+      for(const r of rows){
+        const a = String(r[0]).trim();
+        if(a==="Vorname" && r[1]!=="") vor = String(r[1]).trim();
+        if(a==="Nachname" && r[1]!=="") nach = String(r[1]).trim();
+        if(a==="Datum"){                            // Kopfzeile: Spalten anhand der Namen finden
+          col = {}; r.forEach((h,i)=>col[String(h).trim()] = i); continue;
+        }
+        if(!col) continue;
+        const key = toKey(r[col["Datum"]]); if(!key) continue;
+        const get = n => col[n]===undefined ? "" : r[col[n]];
+        let shift = String(get("Schicht")).trim();
+        if(shift && !SHIFTS.includes(shift)) shift = SHIFTS.find(s=>s.toLowerCase()===shift.toLowerCase()) || "Sonstiges";
+        found[key] = {shift, start:toTime(get("Beginn")), end:toTime(get("Ende")),
+          pStart:toTime(get("Pause von")), pEnd:toTime(get("Pause bis")), note:String(get("Bemerkung")).trim()};
+      }
+    }
+    const keys = Object.keys(found).sort();
+    if(!keys.length) return alert("Keine Daten gefunden. Die Datei braucht eine Zeile mit „Datum | Tag | Schicht | Beginn | Ende | Pause von | Pause bis …“.");
+    const filled = keys.filter(k=>found[k].shift||found[k].start||found[k].note).length;
+    const fmtK = k => k.split("-").reverse().join(".");
+    if(!confirm(`${filled} Einträge gefunden (${fmtK(keys[0])} – ${fmtK(keys.at(-1))}).\nVorhandene Daten in diesem Zeitraum werden überschrieben. Importieren?`)) return;
+    for(const k of keys){ state.entries[k] = found[k]; cleanEntry(k); }
+    if(vor!==null) state.vorname = vor;
+    if(nach!==null) state.nachname = nach;
+    $("vorname").value = state.vorname||""; $("nachname").value = state.nachname||"";
+    const first = keys[0].slice(0,7);
+    if([...$("month").options].some(o=>o.value===first) && !keys.every(k=>k.startsWith($("month").value))){
+      $("month").value = first; state.lastMonth = first;
+    }
+    save(); render();
+  }catch(e){ console.error(e); alert("Die Datei konnte nicht gelesen werden."); }
 };
-function download(text, name, type){
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text],{type})); a.download = name; a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
-}
 
 // Einstellungen
 $("btnSettings").onclick = () => {
