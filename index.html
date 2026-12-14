@@ -51,7 +51,7 @@
   .muted{color:var(--muted);font-size:12px}
   dialog{border:1px solid var(--line);border-radius:10px;padding:18px;max-width:760px;width:96%}
   dialog h2{margin:0 0 12px;font-size:16px}
-  .grid{display:grid;grid-template-columns:1fr repeat(4,minmax(100px,auto)) auto auto;gap:6px 8px;align-items:center}
+  .grid{display:grid;grid-template-columns:1fr repeat(4,minmax(100px,auto)) auto auto auto;gap:6px 8px;align-items:center}
   .grid b{font-size:12px;color:var(--muted)}
   dialog{max-height:92vh;overflow:auto}
   dialog h3{font-size:14px;margin:20px 0 6px}
@@ -134,7 +134,7 @@
       <div class="row"><span>Überstunden</span><b id="sOver" class="big">0,00</b></div>
       <div class="row"><span>Gearbeitete Stunden</span><b id="sIst">0,00</b></div>
       <div class="row"><span>Soll (eingetragene Tage)</span><b id="sSoll">0,00</b></div>
-      <p class="muted">Überstunden pro Tag = gearbeitete Stunden − Sollstunden. Am Wochenende zählt jede Stunde als Überstunde. Ü-Abbau zieht die Sollstunden ab.</p>
+      <p class="muted">Überstunden pro Tag = gearbeitete Stunden − Sollstunden. Am Wochenende zählt jede Stunde als Überstunde – außer bei Schichten mit Wochenend-Satz (z. B. Wochenende Dienst), die extra bezahlt werden. Ü-Abbau zieht die Sollstunden ab.</p>
     </div>
     <div class="card" id="payCard">
       <h2 id="payTitle">Lohn</h2>
@@ -164,9 +164,9 @@
   <label class="inline" style="margin-bottom:12px">Sollstunden pro Tag (Mo–Fr)
     <input id="soll" type="number" step="0.25" min="0" style="width:90px">
   </label>
-  <p class="muted">Standardzeiten werden beim Auswählen der Schicht automatisch eingetragen. „Gutschrift“ = Tag zählt mit den Sollstunden, ohne Zeiten (z. B. Urlaub, Krank). „Keine Ü-Std.“ = an diesem Tag entstehen keine Überstunden (z. B. Feiertag Dienst).</p>
+  <p class="muted">Standardzeiten werden beim Auswählen der Schicht automatisch eingetragen. „Gutschrift“ = Tag zählt mit den Sollstunden, ohne Zeiten (z. B. Urlaub, Krank). „Keine Ü-Std.“ = an diesem Tag entstehen keine Überstunden (z. B. Feiertag Dienst). „Wochenend-Satz“ = Stunden werden mit dem Wochenend-/Sonntagssatz bezahlt statt als Überstunden (z. B. Wochenende Dienst).</p>
   <div class="grid" id="settingsGrid">
-    <b>Schicht</b><b>Beginn</b><b>Ende</b><b>Pause von</b><b>Pause bis</b><b>Gutschrift</b><b>Keine Ü-Std.</b>
+    <b>Schicht</b><b>Beginn</b><b>Ende</b><b>Pause von</b><b>Pause bis</b><b>Gutschrift</b><b>Keine Ü-Std.</b><b>Wochenend-Satz</b>
   </div>
   <h3>Lohn</h3>
   <p class="muted">Beträge in €. Haken bei „steuerfrei“, wenn der Betrag ohne Steuern ausgezahlt wird.</p>
@@ -197,9 +197,9 @@ const XL_HEAD = ["Datum","Tag","Schicht","Beginn","Ende","Pause von","Pause bis"
 const PAY_ITEMS = [
   {k:"gehalt",    label:"Monatsgehalt",                            unit:"€ / Monat",  free:false},
   {k:"ueber",     label:"Überstunde",                              unit:"€ / Std.",   free:false},
-  {k:"we",        label:"Stunde am Wochenende (Samstag)",          unit:"€ / Std.",   free:false},
+  {k:"we",        label:"Stunde Wochenend-Dienst (Samstag)",          unit:"€ / Std.",   free:false},
   {k:"ftDienst",  label:"Stunde an Feiertagen (Feiertag Dienst)",  unit:"€ / Std.",   free:true},
-  {k:"so",        label:"Stunde am Sonntag",                       unit:"€ / Std.",   free:true},
+  {k:"so",        label:"Stunde Wochenend-Dienst (Sonntag)",                       unit:"€ / Std.",   free:true},
   {k:"nacht",     label:"Zuschlag Nachtschicht",                   unit:"€ / Nacht",  free:true},
   {k:"abend1",    label:"Zuschlag 14–20 Uhr",                      unit:"€ / Std.",   free:false},
   {k:"abend2",    label:"Zuschlag 20–22 Uhr",                      unit:"€ / Std.",   free:true},
@@ -220,7 +220,9 @@ const DEFAULT_SETTINGS = {
     "Urlaub":{credit:true},
     "Krank":{credit:true},
     "Feiertag":{credit:true},
-    "Feiertag Dienst":{credit:false,noOver:true}
+    "Feiertag Dienst":{credit:false,noOver:true},
+    "Wochenende Dienst Kassel":{credit:false,weRate:true},
+    "Wochenende Dienst Damme":{credit:false,weRate:true}
   }
 };
 
@@ -234,6 +236,11 @@ function load(){
         const p = s.name.trim().split(/\s+/); s.vorname = p.shift()||""; s.nachname = p.join(" ");
       }
       delete s.name;
+      if(!s.weMigrated){                                 // Wochenend-Dienste: eigener Satz statt Überstunden
+        for(const n of ["Wochenende Dienst Kassel","Wochenende Dienst Damme"])
+          s.settings.shifts[n] = Object.assign({credit:false}, s.settings.shifts[n], {weRate:true});
+        s.weMigrated = true;
+      }
       s.settings.pay = Object.assign(structuredClone(DEFAULT_SETTINGS.pay), s.settings.pay);
       s.monthPay = s.monthPay || {};
       if(!s.noOverMigrated){                             // Feiertag Dienst: keine Überstunden
@@ -243,7 +250,7 @@ function load(){
       return s;
     }
   }catch(e){}
-  return {vorname:"", nachname:"", settings:structuredClone(DEFAULT_SETTINGS), entries:{}, monthPay:{}, noOverMigrated:true};
+  return {vorname:"", nachname:"", settings:structuredClone(DEFAULT_SETTINGS), entries:{}, monthPay:{}, noOverMigrated:true, weMigrated:true};
 }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
 
@@ -288,7 +295,7 @@ function hoursOf(e){
 }
 function overOf(key, e){
   if(!e || !e.shift && !e.start && !e.end) return null;
-  if(e.shift && shiftCfg(e.shift).noOver) return 0;
+  if(e.shift && (shiftCfg(e.shift).noOver || shiftCfg(e.shift).weRate)) return 0;
   return hoursOf(e) - (isWorkday(key) ? (Number(state.settings.soll)||0) : 0);
 }
 function setOverCell(td, v){
@@ -321,22 +328,22 @@ function payQuantities(){
   const nMonths = monthsOf(v).length;
   const q = {gehalt:nMonths, praemie:nMonths, ueber:0, we:0, so:0, ftDienst:0, ftFrei:0,
              nacht:0, abend1:0, abend2:0, reiseMit:0, reiseOhne:0};
-  let wdOver = 0;
+  let over = 0;
   for(const [k,e] of periodEntries()){
     const [y,m,d] = k.split("-").map(Number), wd = new Date(y,m-1,d).getDay();
-    const sh = e.shift||"", h = hoursOf(e), credit = sh && shiftCfg(sh).credit;
+    const sh = e.shift||"", h = hoursOf(e), cfg = shiftCfg(sh);
+    // Abrechnung nach Schichtart, nicht nach Wochentag
     if(sh==="Feiertag Dienst") q.ftDienst += h;
     else if(sh==="Feiertag") q.ftFrei += h;
-    else if(wd===6){ if(!credit) q.we += h; }
-    else if(wd===0){ if(!credit) q.so += h; }
-    else { const o = overOf(k,e); if(o!==null) wdOver += o; }
+    else if(cfg.weRate){ if(wd===0) q.so += h; else q.we += h; }
+    else { const o = overOf(k,e); if(o!==null) over += o; }
     if(sh.startsWith("Nachtschicht")) q.nacht++;
     if(sh==="Geschäftsreise mit Übernachtung") q.reiseMit++;
     if(sh==="Geschäftsreise ohne Übernachtung") q.reiseOhne++;
     q.abend1 += windowHours(e,14,20);
     q.abend2 += windowHours(e,20,22);
   }
-  q.ueber = Math.max(0, wdOver);
+  q.ueber = Math.max(0, over);
   return q;
 }
 
@@ -601,7 +608,8 @@ $("btnSettings").onclick = () => {
       `<span class="dyn">${s}</span>` +
       TIME_FIELDS.map(f=>`<input class="dyn" type="time" data-s="${s}" data-k="${f}" value="${c[f]||""}">`).join("") +
       `<input class="dyn" type="checkbox" data-s="${s}" data-k="credit" ${c.credit?"checked":""}>` +
-      `<input class="dyn" type="checkbox" data-s="${s}" data-k="noOver" ${c.noOver?"checked":""}>`);
+      `<input class="dyn" type="checkbox" data-s="${s}" data-k="noOver" ${c.noOver?"checked":""}>` +
+      `<input class="dyn" type="checkbox" data-s="${s}" data-k="weRate" ${c.weRate?"checked":""}>`);
   }
   const pg = $("payGrid");
   pg.querySelectorAll(".dyn").forEach(n=>n.remove());
@@ -623,7 +631,7 @@ $("dlgSave").onclick = () => {
     const s = el.dataset.s; sh[s] = sh[s] || {credit:false};
     sh[s][el.dataset.k] = el.type==="checkbox" ? el.checked : el.value;
   });
-  for(const s in sh) if(TIME_FIELDS.every(f=>!sh[s][f]) && !sh[s].credit && !sh[s].noOver) delete sh[s];
+  for(const s in sh) if(TIME_FIELDS.every(f=>!sh[s][f]) && !sh[s].credit && !sh[s].noOver && !sh[s].weRate) delete sh[s];
   state.settings.shifts = sh;
   for(const it of PAY_ITEMS) state.settings.pay[it.k] = {
     rate: Number($("payGrid").querySelector(`[data-p="${it.k}"]`).value)||0,
