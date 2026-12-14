@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arbeitszeiterfassung</title>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
   :root{
     --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e3e6eb;
@@ -77,6 +78,11 @@
   .pchk{display:contents}
   body{overflow-x:hidden;overflow-x:clip}   /* clip: lässt sticky-Kopf auf dem iPhone funktionieren */
   .short{display:none}
+  #sigPad{display:block;width:100%;height:130px;border:1px dashed #c4cad4;border-radius:8px;background:#fff;touch-action:none;cursor:crosshair}
+  #sigImg{display:none;max-width:100%;max-height:90px}
+  .sigbar{display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px}
+  .sigbar button{min-height:32px;padding:4px 10px}
+  @media print{ #sigImg[src]{display:block} #sigCard{break-inside:avoid} }
   .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 
   @media (max-width:1000px){ main{grid-template-columns:1fr} .wrap{max-height:none} }
@@ -207,6 +213,15 @@
       <h2>Schichten</h2>
       <div id="counts"></div>
     </div>
+    <div class="card" id="sigCard">
+      <h2>Unterschrift</h2>
+      <canvas id="sigPad" class="noprint"></canvas>
+      <img id="sigImg" alt="Unterschrift">
+      <div class="sigbar noprint">
+        <span class="muted" id="sigHint">Mit Finger oder Maus unterschreiben</span>
+        <button id="sigClear" type="button">Löschen</button>
+      </div>
+    </div>
     <div class="card noprint">
       <button id="btnClear" style="width:100%">Zeitraum leeren</button>
       <p class="muted">Daten werden in diesem Browser gespeichert. Mit „Excel exportieren“ sicherst du sie, mit „Excel importieren“ holst du sie zurück.</p>
@@ -214,13 +229,24 @@
   </aside>
 </main>
 
+<dialog id="shareDlg" style="max-width:340px;height:auto;margin:auto;border-radius:12px;border:1px solid var(--line)">
+  <p style="margin:0 0 14px">Die Spesenkarte ist fertig.</p>
+  <div class="actions" style="position:static;margin:0;padding:0;border:0">
+    <button onclick="this.closest('dialog').close()">Abbrechen</button>
+    <button id="shareGo" class="primary">Teilen / Senden</button>
+  </div>
+</dialog>
+
 <dialog id="dlg">
   <h2>Einstellungen</h2>
   <label class="inline" style="margin-bottom:12px">Sollstunden pro Tag (Mo–Fr)
     <input id="soll" type="number" step="0.25" min="0" style="width:90px">
   </label>
-  <label class="inline" style="margin-bottom:12px;flex-wrap:wrap">E-Mail-Empfänger (Spesenkarte)
-    <input id="mailTo" type="email" inputmode="email" placeholder="z. B. lohn@firma.de" style="width:260px;max-width:100%">
+  <label class="inline" style="margin-bottom:8px;flex-wrap:wrap">E-Mail-Empfänger
+    <input id="mailTo" type="email" inputmode="email" style="width:320px;max-width:100%">
+  </label>
+  <label class="inline" style="margin-bottom:12px;flex-wrap:wrap">Meine E-Mail (CC)
+    <input id="mailCc" type="email" inputmode="email" placeholder="deine@email.de" style="width:320px;max-width:100%">
   </label>
   <p class="muted">Standardzeiten werden beim Auswählen der Schicht automatisch eingetragen. „Gutschrift“ = Tag zählt mit den Sollstunden, ohne Zeiten (z. B. Urlaub, Krank). „Keine Ü-Std.“ = an diesem Tag entstehen keine Überstunden (z. B. Feiertag Dienst). „Wochenend-Satz“ = Stunden werden mit dem Wochenend-/Sonntagssatz bezahlt statt als Überstunden (z. B. Wochenende Dienst).</p>
   <div class="grid" id="settingsGrid">
@@ -268,8 +294,10 @@ const PAY_ITEMS = [
 ];
 const QTY_UNIT = {"€ / Monat":"Mon.","€ / Std.":"Std.","€ / Nacht":"Nächte","€ / Tag":"Tage"};
 
+const DEFAULT_MAIL_TO = "Detlef.Hartmann@diebel-spedition.de";
 const DEFAULT_SETTINGS = {
   soll: 8,
+  mailTo: DEFAULT_MAIL_TO,
   pay: Object.fromEntries(PAY_ITEMS.map(i=>[i.k,{rate:0,free:i.free}])),
   shifts: {
     "Frühschicht":{start:"06:00",end:"14:30",pStart:"10:00",pEnd:"10:30",credit:false},
@@ -299,6 +327,7 @@ function load(){
           s.settings.shifts[n] = Object.assign({credit:false}, s.settings.shifts[n], {weRate:true});
         s.weMigrated = true;
       }
+      if(s.settings.mailTo === undefined || s.settings.mailTo === "") s.settings.mailTo = DEFAULT_MAIL_TO;
       s.settings.pay = Object.assign(structuredClone(DEFAULT_SETTINGS.pay), s.settings.pay);
       s.monthPay = s.monthPay || {};
       if(!s.noOverMigrated){                             // Feiertag Dienst: keine Überstunden
@@ -544,44 +573,54 @@ $("btnClear").onclick = () => {
 /* ---------- Excel Export ----------
    Pro Monat ein Blatt. Kopf: Vorname / Nachname / Monat, ab Zeile 5 die Tabelle.
    Genau dieses Format liest der Import wieder ein. */
-function monthSheet(y, m){
-  const aoa = [
-    ["Vorname", state.vorname||""],
-    ["Nachname", state.nachname||""],
-    ["Monat", `${MONTHS[m-1]} ${y}`],
-    [],
-    XL_HEAD
-  ];
+// Excel-Export mit ExcelJS (kann Bilder → Unterschrift in Zelle C40). Import bleibt mit SheetJS.
+function fillMonthSheet(ws, y, m, sigId){
+  ws.columns = [12,5,32,8,8,10,10,9,12,40].map(w=>({width:w}));
+  ws.addRow(["Vorname", state.vorname||""]);
+  ws.addRow(["Nachname", state.nachname||""]);
+  ws.addRow(["Monat", `${MONTHS[m-1]} ${y}`]);
+  ws.addRow([]);
+  const head = ws.addRow(XL_HEAD); head.font = {bold:true};
+  head.eachCell(c=>{ c.fill = {type:"pattern",pattern:"solid",fgColor:{argb:"FFE9EEFB"}}; });
+  [1,2,3].forEach(r=>ws.getCell(r,1).font={bold:true});
   let sumH = 0, sumO = 0;
   for(let d=1; d<=new Date(y,m,0).getDate(); d++){
     const key = `${y}-${pad(m)}-${pad(d)}`, e = state.entries[key] || {};
     const o = overOf(key, state.entries[key]), h = hoursOf(state.entries[key]);
     sumH += h; if(o!==null) sumO += o;
-    aoa.push([`${pad(d)}.${pad(m)}.${y}`, DAYS[new Date(y,m-1,d).getDay()], e.shift||"",
+    const r = ws.addRow([`${pad(d)}.${pad(m)}.${y}`, DAYS[new Date(y,m-1,d).getDay()], e.shift||"",
       e.start||"", e.end||"", e.pStart||"", e.pEnd||"",
       h ? +h.toFixed(2) : "", o===null ? "" : +o.toFixed(2), e.note||""]);
+    r.getCell(8).numFmt = r.getCell(9).numFmt = "0.00";
   }
-  aoa.push([], ["Summe","","","","","","", +sumH.toFixed(2), +sumO.toFixed(2), ""]);
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws["!cols"] = [{wch:12},{wch:5},{wch:32},{wch:8},{wch:8},{wch:10},{wch:10},{wch:9},{wch:12},{wch:30}];
-  return {ws, sumH, sumO};
+  ws.addRow([]);
+  const sum = ws.addRow(["Summe","","","","","","", +sumH.toFixed(2), +sumO.toFixed(2), ""]);
+  sum.font = {bold:true}; sum.getCell(8).numFmt = sum.getCell(9).numFmt = "0.00";
+  if(sigId !== null){
+    ws.getRow(40).height = 50;
+    ws.addImage(sigId, {tl:{col:2, row:39}, ext:{width:220, height:66}});   // C40
+  }
+  return {sumH, sumO};
 }
 
 function buildWorkbook(){
-  const v = $("month").value, wb = XLSX.utils.book_new();
-  const overview = [["Vorname", state.vorname||""],["Nachname", state.nachname||""],[],["Monat","Stunden","Überstunden"]];
+  const v = $("month").value, wb = new ExcelJS.Workbook();
+  const sig = state.signature || null;
+  const sigId = sig ? wb.addImage({base64: sig, extension: "png"}) : null;
+  const ov = isYear(v) ? wb.addWorksheet("Übersicht") : null;
+  const rows = [];
   for(const [y,m] of monthsOf(v)){
-    const {ws, sumH, sumO} = monthSheet(y, m);
-    XLSX.utils.book_append_sheet(wb, ws, `${MONTHS[m-1]} ${y}`.slice(0,31));
-    overview.push([`${MONTHS[m-1]} ${y}`, +sumH.toFixed(2), +sumO.toFixed(2)]);
+    const ws = wb.addWorksheet(`${MONTHS[m-1]} ${y}`.slice(0,31));
+    const {sumH, sumO} = fillMonthSheet(ws, y, m, sigId);
+    rows.push([`${MONTHS[m-1]} ${y}`, +sumH.toFixed(2), +sumO.toFixed(2)]);
   }
-  if(isYear(v)){
-    const tot = overview.slice(4).reduce((a,r)=>[a[0]+r[1], a[1]+r[2]],[0,0]);
-    overview.push([], ["Gesamt", +tot[0].toFixed(2), +tot[1].toFixed(2)]);
-    const ws = XLSX.utils.aoa_to_sheet(overview);
-    ws["!cols"] = [{wch:18},{wch:10},{wch:12}];
-    XLSX.utils.book_append_sheet(wb, ws, "Übersicht");
-    wb.SheetNames.unshift(wb.SheetNames.pop());   // Übersicht zuerst
+  if(ov){
+    ov.columns = [{width:18},{width:10},{width:12}];
+    ov.addRow(["Vorname", state.vorname||""]); ov.addRow(["Nachname", state.nachname||""]); ov.addRow([]);
+    ov.addRow(["Monat","Stunden","Überstunden"]).font = {bold:true};
+    rows.forEach(r=>ov.addRow(r));
+    const tot = rows.reduce((a,r)=>[a[0]+r[1], a[1]+r[2]],[0,0]);
+    ov.addRow([]); ov.addRow(["Gesamt", +tot[0].toFixed(2), +tot[1].toFixed(2)]).font = {bold:true};
   }
   // z. B. Spesenkarte_Anwar_Abo_Saad_Dezember_2026.xlsx  /  Spesenkarte_Anwar_Abo_Saad_2026.xlsx
   const [yy, mm] = v.split("-");
@@ -590,36 +629,102 @@ function buildWorkbook(){
   const label = isYear(v) ? yy : `${MONTHS[Number(mm)-1]} ${yy}`;
   return {wb, fileName: parts.join("_").replace(/\s+/g,"_") + ".xlsx", label};
 }
-const xlsxMissing = () => typeof XLSX === "undefined" && (alert("Excel-Bibliothek konnte nicht geladen werden (Internet nötig)."), true);
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const excelMissing = () => typeof ExcelJS === "undefined" && (alert("Excel-Bibliothek konnte nicht geladen werden (Internet nötig)."), true);
+async function buildFile(){
+  const {wb, fileName, label} = buildWorkbook();
+  const buf = await wb.xlsx.writeBuffer();
+  return {file: new File([buf], fileName, {type: XLSX_MIME}), fileName, label};
+}
+function saveFile(file){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+}
 
-$("btnExport").onclick = () => {
-  if(xlsxMissing()) return;
-  const {wb, fileName} = buildWorkbook();
-  XLSX.writeFile(wb, fileName);
+$("btnExport").onclick = async () => {
+  if(excelMissing()) return;
+  const {file} = await buildFile();
+  saveFile(file);
 };
 
 /* ---------- Per E-Mail senden ----------
    Handy: Teilen-Menü mit angehängter Datei (Mail/Outlook wählen).
-   Computer: Datei wird heruntergeladen und das Mailprogramm öffnet sich mit Empfänger, Betreff und Text. */
+   Computer: Datei wird heruntergeladen und das Mailprogramm öffnet sich mit Empfänger, CC, Betreff und Text. */
 $("btnMail").onclick = async () => {
-  if(xlsxMissing()) return;
-  const {wb, fileName, label} = buildWorkbook();
+  if(excelMissing()) return;
+  const {file, fileName, label} = await buildFile();
   const name = [state.vorname, state.nachname].filter(Boolean).join(" ");
   const subject = `Spesenkarte ${name} ${label}`.replace(/\s+/g," ").trim();
   const body = `Hallo,\n\nanbei meine Spesenkarte für ${label}.\n\nViele Grüße\n${name}`;
-  const data = XLSX.write(wb, {bookType:"xlsx", type:"array"});
-  const file = new File([data], fileName, {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
   const touch = matchMedia("(pointer:coarse)").matches;
   if(touch && navigator.canShare && navigator.canShare({files:[file]})){
-    try{ await navigator.share({files:[file], title:subject, text:body}); return; }
-    catch(e){ if(e.name === "AbortError") return; }    // abgebrochen → nichts tun
+    const share = () => navigator.share({files:[file], title:subject, text:body});
+    try{ await share(); return; }
+    catch(e){
+      if(e.name === "AbortError") return;
+      // iPhone: Teilen braucht manchmal einen zweiten Tipp, weil die Datei erst gebaut wurde
+      if(e.name === "NotAllowedError"){ $("shareDlg").showModal(); $("shareGo").onclick = async () => { $("shareDlg").close(); try{ await share(); }catch(_){} }; return; }
+    }
   }
-  XLSX.writeFile(wb, fileName);
-  const to = state.settings.mailTo || "";
-  setTimeout(() => {
-    location.href = `mailto:${encodeURIComponent(to).replace("%40","@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body + "\n\n(Datei im Download-Ordner: " + fileName + " – bitte anhängen)")}`;
-  }, 400);
+  saveFile(file);
+  const to = (state.settings.mailTo || "").trim(), cc = (state.settings.mailCc || "").trim();
+  const q = [cc && `cc=${encodeURIComponent(cc)}`, `subject=${encodeURIComponent(subject)}`,
+             `body=${encodeURIComponent(body + "\n\n(Datei im Download-Ordner: " + fileName + " – bitte anhängen)")}`].filter(Boolean).join("&");
+  setTimeout(() => { location.href = `mailto:${to}?${q}`; }, 400);
 };
+
+/* ---------- Unterschrift ---------- */
+(function signature(){
+  const cv = $("sigPad"), ctx = cv.getContext("2d");
+  let drawing = false, dirty = false, last = null;
+  function size(){
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    if(!r.width) return;
+    cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.lineWidth = 2.2; ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = "#1a2a6c";
+    if(state.signature){
+      const img = new Image();
+      img.onload = () => { const s = Math.min(r.width/img.width, r.height/img.height, 1);
+        ctx.drawImage(img, (r.width-img.width*s)/2, (r.height-img.height*s)/2, img.width*s, img.height*s); };
+      img.src = state.signature;
+    }
+  }
+  const pos = ev => { const r = cv.getBoundingClientRect(); return {x: ev.clientX - r.left, y: ev.clientY - r.top}; };
+  cv.addEventListener("pointerdown", ev => {
+    ev.preventDefault(); cv.setPointerCapture(ev.pointerId);
+    if(state.signature && !dirty){ ctx.clearRect(0,0,cv.width,cv.height); }   // neue Unterschrift ersetzt die alte
+    drawing = true; dirty = true; last = pos(ev);
+    ctx.beginPath(); ctx.arc(last.x, last.y, 1.1, 0, Math.PI*2); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+  });
+  cv.addEventListener("pointermove", ev => {
+    if(!drawing) return; ev.preventDefault();
+    const p = pos(ev); ctx.beginPath(); ctx.moveTo(last.x,last.y); ctx.lineTo(p.x,p.y); ctx.stroke(); last = p;
+  });
+  const end = () => { if(!drawing) return; drawing = false; store(); };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end); cv.addEventListener("pointerleave", end);
+
+  // Nur den beschriebenen Bereich speichern (zugeschnitten, transparenter Hintergrund)
+  function store(){
+    const {width:w, height:h} = cv, data = ctx.getImageData(0,0,w,h).data;
+    let x1=w, y1=h, x2=-1, y2=-1;
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(data[(y*w+x)*4+3]>10){ if(x<x1)x1=x; if(x>x2)x2=x; if(y<y1)y1=y; if(y>y2)y2=y; }
+    if(x2<0) return;
+    const pad2 = 6, cw = x2-x1+1+pad2*2, ch = y2-y1+1+pad2*2;
+    const out = document.createElement("canvas"); out.width = cw; out.height = ch;
+    out.getContext("2d").drawImage(cv, x1-pad2, y1-pad2, cw, ch, 0, 0, cw, ch);
+    state.signature = out.toDataURL("image/png"); save(); show();
+  }
+  function show(){
+    if(state.signature) $("sigImg").src = state.signature; else $("sigImg").removeAttribute("src");
+    $("sigHint").textContent = state.signature ? "Gespeichert ✓ – wird in Excel (C40) eingefügt" : "Mit Finger oder Maus unterschreiben";
+  }
+  $("sigClear").onclick = () => { state.signature = null; dirty = false; ctx.clearRect(0,0,cv.width,cv.height); save(); show(); };
+  window.addEventListener("resize", () => { dirty = false; size(); });
+  size(); show();
+})();
 
 /* ---------- Excel Import ---------- */
 function toTime(v){
@@ -691,6 +796,7 @@ $("fileImport").onchange = async ev => {
 $("btnSettings").onclick = () => {
   $("soll").value = state.settings.soll;
   $("mailTo").value = state.settings.mailTo || "";
+  $("mailCc").value = state.settings.mailCc || "";
   const g = $("settingsGrid");
   g.querySelectorAll(".dyn").forEach(n=>n.remove());
   for(const s of SHIFTS){
@@ -718,6 +824,7 @@ $("dlgCancel").onclick = () => $("dlg").close();
 $("dlgSave").onclick = () => {
   state.settings.soll = Number($("soll").value)||0;
   state.settings.mailTo = $("mailTo").value.trim();
+  state.settings.mailCc = $("mailCc").value.trim();
   const sh = {};
   $("settingsGrid").querySelectorAll("[data-s]").forEach(el=>{
     const s = el.dataset.s; sh[s] = sh[s] || {credit:false};
