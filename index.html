@@ -67,27 +67,72 @@
   .field{display:flex;flex-direction:column;gap:3px;margin-top:10px;font-size:12px;color:var(--muted)}
   .field input{width:100%}
   .total{font-size:17px;border-top:2px solid var(--ink);margin-top:12px;padding-top:8px}
+  input[type=checkbox]{min-height:0;width:20px;height:20px;padding:0;justify-self:center;accent-color:var(--accent)}
+  .grid{grid-template-columns:minmax(150px,1fr) repeat(4,minmax(95px,auto)) repeat(3,minmax(70px,auto))!important}
+  .grid .gh{white-space:normal;text-align:left}
+  dialog{max-width:960px}
+  .srow,.sl,.prow{display:contents}
+  .sl span,.pchk span,.wd-m{display:none}
+  .pchk{display:contents}
+  html,body{overflow-x:hidden}
   .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 
   @media (max-width:1000px){ main{grid-template-columns:1fr} .wrap{max-height:none} }
 
   /* Handy: jede Zeile wird eine Karte */
+  /* Handy: feste Karten, nichts ragt über den Rand, kein Auto-Zoom (16px) */
   @media (max-width:700px){
-    header{position:static;padding:12px}
+    body{font-size:16px}
+    input,select,button{font-size:16px}
+    input[type=time]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;text-align:left;line-height:24px}
+    header{position:static;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    header h1,header label.inline{grid-column:1 / -1}
+    header .spacer{display:none}
     header input,header select,label.inline{width:100%}
+    header button{width:100%}
     label.inline{flex-direction:column;align-items:stretch;gap:2px}
-    main{padding:0 8px;margin-top:10px}
+    main{padding:0 8px 90px;margin-top:10px;gap:12px}
+    .card{border-radius:12px}
     table{min-width:0}
     thead{display:none}
     table,tbody,tr,td{display:block;width:100%}
-    tr.day{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+    tr.day{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+      grid-template-areas:"date over" "shift shift" "start end" "pStart pEnd" "note note";
+      gap:8px 10px;padding:12px;border-bottom:1px solid var(--line)}
     tr.day td{border:0;padding:0;min-width:0;width:auto;background:transparent!important}
     tr.we{background:var(--we)}
-    tr.day td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
-    tr.day td.c-date{font-weight:600}
-    tr.day td.c-shift,tr.day td.c-note{grid-column:1 / -1}
-    tr.day td.num{text-align:left}
-    tr.mhead td{padding:10px 12px}
+    tr.today{box-shadow:inset 4px 0 var(--accent)}
+    tr.today td:first-child{box-shadow:none}
+    tr.day td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+    td.c-date{grid-area:date;font-weight:700;align-self:center}
+    .wd-m{display:inline;font-weight:400;color:var(--muted)}
+    td.c-day{display:none!important}
+    td.c-shift{grid-area:shift} td.c-note{grid-area:note}
+    td.t-start{grid-area:start} td.t-end{grid-area:end}
+    td.t-pStart{grid-area:pStart} td.t-pEnd{grid-area:pEnd}
+    tr.day td.c-over{grid-area:over;text-align:right;align-self:center;font-size:18px}
+    tr.day td.c-over::before{display:none}
+    tr.mhead td{padding:12px;font-size:17px}
+    tr.mhead{display:flex;justify-content:space-between;background:#e9eefb}
+    tr.mhead td{width:auto;background:transparent}
+
+    /* Einstellungen als Vollbild mit Karten */
+    dialog{width:100%;max-width:none;height:100%;max-height:100%;margin:0;border:0;border-radius:0;padding:14px 14px 0}
+    .gh{display:none}
+    .grid,.paygrid{display:block}
+    .srow{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+    .sname,.pname{grid-column:1 / -1;font-weight:600}
+    .sl{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+    .sl span{display:block}
+    .sl.chk{flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--ink)}
+    .sl.chk input,.pchk input{width:22px;height:22px;min-height:0}
+    .prow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+    .prow .unit{grid-row:2;grid-column:2}
+    .prow input[type=number]{grid-column:1;width:100%}
+    .pchk{display:flex;gap:8px;align-items:center;grid-column:1 / -1;font-size:14px}
+    .pchk span{display:inline}
+    .actions{position:sticky;bottom:0;background:#fff;margin:0 -14px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+    .actions button{flex:1}
   }
   @media print{
     header button, .noprint{display:none!important}
@@ -166,12 +211,12 @@
   </label>
   <p class="muted">Standardzeiten werden beim Auswählen der Schicht automatisch eingetragen. „Gutschrift“ = Tag zählt mit den Sollstunden, ohne Zeiten (z. B. Urlaub, Krank). „Keine Ü-Std.“ = an diesem Tag entstehen keine Überstunden (z. B. Feiertag Dienst). „Wochenend-Satz“ = Stunden werden mit dem Wochenend-/Sonntagssatz bezahlt statt als Überstunden (z. B. Wochenende Dienst).</p>
   <div class="grid" id="settingsGrid">
-    <b>Schicht</b><b>Beginn</b><b>Ende</b><b>Pause von</b><b>Pause bis</b><b>Gutschrift</b><b>Keine Ü-Std.</b><b>Wochenend-Satz</b>
+    <b class="gh">Schicht</b><b class="gh">Beginn</b><b class="gh">Ende</b><b class="gh">Pause von</b><b class="gh">Pause bis</b><b class="gh">Gutschrift</b><b class="gh">Keine Ü-Std.</b><b class="gh">Wochenend-Satz</b>
   </div>
   <h3>Lohn</h3>
   <p class="muted">Beträge in €. Haken bei „steuerfrei“, wenn der Betrag ohne Steuern ausgezahlt wird.</p>
   <div class="paygrid" id="payGrid">
-    <b></b><b>Betrag</b><b></b><b>steuerfrei</b>
+    <b class="gh"></b><b class="gh">Betrag</b><b class="gh"></b><b class="gh">steuerfrei</b>
   </div>
   <div class="actions">
     <button id="dlgCancel">Abbrechen</button>
@@ -406,9 +451,9 @@ function render(){
       if(wd===0||wd===6) tr.classList.add("we");
       if(key===todayStr) tr.classList.add("today");
       tr.innerHTML = `
-        <td class="c-date">${pad(d)}.${pad(m)}.${y}</td><td>${DAYS[wd]}</td>
+        <td class="c-date">${pad(d)}.${pad(m)}.${y}<span class="wd-m"> · ${DAYS[wd]}</span></td><td class="c-day">${DAYS[wd]}</td>
         <td class="c-shift" data-l="Schicht"><select data-f="shift"><option value=""></option>${SHIFTS.map(s=>`<option${s===e.shift?" selected":""}>${s}</option>`).join("")}</select></td>
-        ${TIME_FIELDS.map(f=>`<td class="c-time" data-l="${TIME_LABELS[f]}"><input type="time" data-f="${f}" value="${e[f]||""}"></td>`).join("")}
+        ${TIME_FIELDS.map(f=>`<td class="c-time t-${f}" data-l="${TIME_LABELS[f]}"><input type="time" data-f="${f}" value="${e[f]||""}"></td>`).join("")}
         <td class="num c-over ov" data-l="Überstunden"></td>
         <td class="c-note" data-l="Bemerkung"><input data-f="note" value="${esc(e.note)}"></td>`;
       setOverCell(tr.querySelector(".ov"), overOf(key, state.entries[key]));
@@ -605,21 +650,21 @@ $("btnSettings").onclick = () => {
   for(const s of SHIFTS){
     const c = shiftCfg(s);
     g.insertAdjacentHTML("beforeend",
-      `<span class="dyn">${s}</span>` +
-      TIME_FIELDS.map(f=>`<input class="dyn" type="time" data-s="${s}" data-k="${f}" value="${c[f]||""}">`).join("") +
-      `<input class="dyn" type="checkbox" data-s="${s}" data-k="credit" ${c.credit?"checked":""}>` +
-      `<input class="dyn" type="checkbox" data-s="${s}" data-k="noOver" ${c.noOver?"checked":""}>` +
-      `<input class="dyn" type="checkbox" data-s="${s}" data-k="weRate" ${c.weRate?"checked":""}>`);
+      `<div class="srow dyn"><span class="sname">${s}</span>` +
+      TIME_FIELDS.map(f=>`<label class="sl"><span>${TIME_LABELS[f]}</span><input type="time" data-s="${s}" data-k="${f}" value="${c[f]||""}"></label>`).join("") +
+      [["credit","Gutschrift"],["noOver","Keine Ü-Std."],["weRate","Wochenend-Satz"]].map(([k,l])=>
+        `<label class="sl chk"><input type="checkbox" data-s="${s}" data-k="${k}" ${c[k]?"checked":""}><span>${l}</span></label>`).join("") +
+      `</div>`);
   }
   const pg = $("payGrid");
   pg.querySelectorAll(".dyn").forEach(n=>n.remove());
   for(const it of PAY_ITEMS){
     const c = state.settings.pay[it.k];
     pg.insertAdjacentHTML("beforeend",
-      `<span class="dyn">${it.label}</span>
-       <input class="dyn" type="number" step="0.01" min="0" inputmode="decimal" data-p="${it.k}" value="${c.rate||""}">
-       <span class="dyn unit">${it.unit}</span>
-       <input class="dyn" type="checkbox" data-pf="${it.k}" ${c.free?"checked":""}>`);
+      `<div class="prow dyn"><span class="pname">${it.label}</span>
+       <input type="number" step="0.01" min="0" inputmode="decimal" data-p="${it.k}" value="${c.rate||""}">
+       <span class="unit">${it.unit}</span>
+       <label class="pchk"><input type="checkbox" data-pf="${it.k}" ${c.free?"checked":""}><span>steuerfrei</span></label></div>`);
   }
   $("dlg").showModal();
 };
