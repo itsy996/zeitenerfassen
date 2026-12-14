@@ -620,12 +620,12 @@ function buildWorkbook(){
     const tot = rows.reduce((a,r)=>[a[0]+r[1], a[1]+r[2]],[0,0]);
     ov.addRow([]); ov.addRow(["Gesamt", +tot[0].toFixed(2), +tot[1].toFixed(2)]).font = {bold:true};
   }
-  // z. B. Spesenkarte_Anwar_Abo_Saad_Dezember_2026.xlsx  /  Spesenkarte_Anwar_Abo_Saad_2026.xlsx
+  // z. B. „Spesenkarte Anwar Abo Saad Oktober 2026.xlsx“  /  „Spesenkarte Anwar Abo Saad 2026.xlsx“
   const [yy, mm] = v.split("-");
-  const zeitraum = isYear(v) ? yy : `${MONTHS[Number(mm)-1]}_${yy}`;
+  const zeitraum = isYear(v) ? yy : `${MONTHS[Number(mm)-1]} ${yy}`;
   const parts = ["Spesenkarte", state.vorname, state.nachname, zeitraum].map(x=>String(x||"").trim()).filter(Boolean);
   const label = isYear(v) ? yy : `${MONTHS[Number(mm)-1]} ${yy}`;
-  return {wb, fileName: parts.join("_").replace(/\s+/g,"_") + ".xlsx", label};
+  return {wb, fileName: parts.join(" ").replace(/\s+/g," ") + ".xlsx", label};
 }
 /* Excel „Bild in Zelle“ (Place in Cell, Excel 365): Bild als Rich Value in C40 einbetten.
    Ältere Excel-Versionen zeigen dort #WERT!. */
