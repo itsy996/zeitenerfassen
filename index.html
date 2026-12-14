@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arbeitszeiterfassung</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <style>
   :root{
     --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e3e6eb;
@@ -593,18 +594,9 @@ function fillMonthSheet(ws, y, m, sigId){
   const sum = ws.addRow(["Summe","","","","","","", +sumH.toFixed(2), +sumO.toFixed(2), ""]);
   sum.font = {bold:true}; sum.getCell(8).numFmt = sum.getCell(9).numFmt = "0.00";
   if(sigId !== null){
-    // Bild fest in Zelle C40: an den Zellrändern verankert, wandert und skaliert mit der Zelle
-    const ROW_PT = 54, rowPx = ROW_PT * 96 / 72;            // Zeilenhöhe 54 pt ≈ 72 px
-    const colPx = Math.floor(ws.getColumn(3).width * 7 + 5);  // Spalte C in Pixel
-    ws.getRow(40).height = ROW_PT;
-    const sz = state.sigSize || {w:3, h:1};
-    const sc = Math.min((colPx - 8) / sz.w, (rowPx - 8) / sz.h);
-    const iw = sz.w * sc, ih = sz.h * sc;
-    const EMU = 9525, ox = Math.round((colPx - iw) / 2 * EMU), oy = Math.round((rowPx - ih) / 2 * EMU);   // zentriert
-    ws.addImage(sigId, {
-      tl:{nativeCol:2, nativeColOff:ox, nativeRow:39, nativeRowOff:oy},
-      br:{nativeCol:2, nativeColOff:ox + Math.round(iw*EMU), nativeRow:39, nativeRowOff:oy + Math.round(ih*EMU)},
-      editAs:"twoCell"});
+    // Platzhalter – wird nach dem Speichern durch ein echtes „Bild in Zelle“ (Place in Cell) ersetzt
+    ws.getRow(40).height = 54;
+    ws.getCell("C40").value = "#SIG#";
   }
   return {sumH, sumO};
 }
@@ -612,7 +604,7 @@ function fillMonthSheet(ws, y, m, sigId){
 function buildWorkbook(){
   const v = $("month").value, wb = new ExcelJS.Workbook();
   const sig = state.signature || null;
-  const sigId = sig ? wb.addImage({base64: sig, extension: "png"}) : null;
+  const sigId = sig ? true : null;
   const ov = isYear(v) ? wb.addWorksheet("Übersicht") : null;
   const rows = [];
   for(const [y,m] of monthsOf(v)){
@@ -635,11 +627,61 @@ function buildWorkbook(){
   const label = isYear(v) ? yy : `${MONTHS[Number(mm)-1]} ${yy}`;
   return {wb, fileName: parts.join("_").replace(/\s+/g,"_") + ".xlsx", label};
 }
+/* Excel „Bild in Zelle“ (Place in Cell, Excel 365): Bild als Rich Value in C40 einbetten.
+   Ältere Excel-Versionen zeigen dort #WERT!. */
+async function placeImageInCell(buf, dataUrl){
+  const zip = await JSZip.loadAsync(buf);
+  const NS = "http://schemas.openxmlformats.org/package/2006/relationships";
+  zip.file("xl/media/signature_incell.png", dataUrl.split(",")[1], {base64:true});
+  zip.file("xl/metadata.xml",
+`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1"><metadataType name="XLRICHVALUE" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1"/></metadataTypes><futureMetadata name="XLRICHVALUE" count="1"><bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="0"/></ext></extLst></bk></futureMetadata><valueMetadata count="1"><bk><rc t="1" v="0"/></bk></valueMetadata></metadata>`);
+  zip.file("xl/richData/rdrichvalue.xml",
+`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<rvData xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata" count="1"><rv s="0"><v>0</v><v>5</v></rv></rvData>`);
+  zip.file("xl/richData/rdrichvaluestructure.xml",
+`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<rvStructures xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata" count="1"><s t="_localImage"><k n="_rvRel:LocalImageIdentifier" t="i"/><k n="CalcOrigin" t="i"/></s></rvStructures>`);
+  zip.file("xl/richData/richValueRel.xml",
+`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<richValueRels xmlns="http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><rel r:id="rId1"/></richValueRels>`);
+  zip.file("xl/richData/_rels/richValueRel.xml.rels",
+`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="${NS}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/signature_incell.png"/></Relationships>`);
+
+  const relsPath = "xl/_rels/workbook.xml.rels";
+  let rels = await zip.file(relsPath).async("string");
+  rels = rels.replace("</Relationships>",
+    `<Relationship Id="rIdSig1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata" Target="metadata.xml"/>` +
+    `<Relationship Id="rIdSig2" Type="http://schemas.microsoft.com/office/2022/10/relationships/richValueRel" Target="richData/richValueRel.xml"/>` +
+    `<Relationship Id="rIdSig3" Type="http://schemas.microsoft.com/office/2017/06/relationships/rdRichValue" Target="richData/rdrichvalue.xml"/>` +
+    `<Relationship Id="rIdSig4" Type="http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueStructure" Target="richData/rdrichvaluestructure.xml"/></Relationships>`);
+  zip.file(relsPath, rels);
+
+  let ct = await zip.file("[Content_Types].xml").async("string");
+  if(!/Extension="png"/i.test(ct)) ct = ct.replace("<Default ", `<Default Extension="png" ContentType="image/png"/><Default `);
+  ct = ct.replace("</Types>",
+    `<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>` +
+    `<Override PartName="/xl/richData/rdrichvalue.xml" ContentType="application/vnd.ms-excel.rdrichvalue+xml"/>` +
+    `<Override PartName="/xl/richData/rdrichvaluestructure.xml" ContentType="application/vnd.ms-excel.rdrichvaluestructure+xml"/>` +
+    `<Override PartName="/xl/richData/richValueRel.xml" ContentType="application/vnd.ms-excel.richvaluerel+xml"/></Types>`);
+  zip.file("[Content_Types].xml", ct);
+
+  // Zelle C40 in jedem Blatt: Platzhalter → Bild-Zelle
+  for(const path of Object.keys(zip.files).filter(f=>/^xl\/worksheets\/sheet\d+\.xml$/.test(f))){
+    let x = await zip.file(path).async("string");
+    x = x.replace(/<c r="C40"[^>]*?(\/>|>[\s\S]*?<\/c>)/, '<c r="C40" t="e" vm="1"><v>#VALUE!</v></c>');
+    zip.file(path, x);
+  }
+  return zip.generateAsync({type:"arraybuffer", compression:"DEFLATE"});
+}
+
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const excelMissing = () => typeof ExcelJS === "undefined" && (alert("Excel-Bibliothek konnte nicht geladen werden (Internet nötig)."), true);
+const excelMissing = () => (typeof ExcelJS === "undefined" || typeof JSZip === "undefined") && (alert("Excel-Bibliothek konnte nicht geladen werden (Internet nötig)."), true);
 async function buildFile(){
   const {wb, fileName, label} = buildWorkbook();
-  const buf = await wb.xlsx.writeBuffer();
+  let buf = await wb.xlsx.writeBuffer();
+  if(state.signature) buf = await placeImageInCell(buf, state.signature);
   return {file: new File([buf], fileName, {type: XLSX_MIME}), fileName, label};
 }
 function saveFile(file){
