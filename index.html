@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arbeitszeiterfassung</title>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
   :root{
@@ -101,7 +100,7 @@
     header .spacer{display:none}
     header .lt{display:none}
     header label.l-vor,header label.l-nach{grid-column:span 5}
-    header button{grid-column:span 2}
+    header button{grid-column:span 5}
     header label.l-month{grid-column:1 / -1}
     header input,header select,label.inline{width:100%;min-width:0}
     header input,header select{min-height:40px;padding:6px 8px}
@@ -170,12 +169,8 @@
   <label class="inline l-nach"><span class="lt">Nachname</span> <input id="nachname" autocomplete="family-name" placeholder="Nachname"></label>
   <label class="inline l-month"><span class="lt">Zeitraum</span> <select id="month"></select></label>
   <span class="spacer"></span>
-  <button id="btnSettings" class="noprint"><span class="long">Einstellungen</span><span class="short">⚙ Einst.</span></button>
-  <button id="btnImport" class="noprint"><span class="long">Excel importieren</span><span class="short">Import</span></button>
-  <button id="btnExport" class="noprint"><span class="long">Excel exportieren</span><span class="short">Export</span></button>
-  <button id="btnMail" class="noprint"><span class="long">✉ Per E-Mail senden</span><span class="short">✉ Mail</span></button>
-  <button id="btnPrint" class="primary noprint"><span class="long">Drucken / PDF</span><span class="short">PDF</span></button>
-  <input type="file" id="fileImport" accept=".xlsx,.xls" hidden>
+  <button id="btnSettings" class="noprint"><span class="long">Einstellungen</span><span class="short">⚙ Einstellungen</span></button>
+  <button id="btnMail" class="primary noprint"><span class="long">✉ Per E-Mail senden</span><span class="short">✉ Per E-Mail senden</span></button>
 </header>
 
 <main>
@@ -226,7 +221,7 @@
     </div>
     <div class="card noprint">
       <button id="btnClear" style="width:100%">Zeitraum leeren</button>
-      <p class="muted">Daten werden in diesem Browser gespeichert. Mit „Excel exportieren“ sicherst du sie, mit „Excel importieren“ holst du sie zurück.</p>
+      <p class="muted">Daten werden nur in diesem Browser gespeichert.</p>
     </div>
   </aside>
 </main>
@@ -564,7 +559,6 @@ function summary(){
 $("month").onchange = () => { state.lastMonth = $("month").value; save(); render(); };
 $("vorname").oninput = () => { state.vorname = $("vorname").value; save(); };
 $("nachname").oninput = () => { state.nachname = $("nachname").value; save(); };
-$("btnPrint").onclick = () => window.print();
 $("btnClear").onclick = () => {
   const label = $("month").selectedOptions[0].textContent;
   if(!confirm(`Alle Einträge für „${label}“ löschen?`)) return;
@@ -647,11 +641,6 @@ function saveFile(file){
   setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
 }
 
-$("btnExport").onclick = async () => {
-  if(excelMissing()) return;
-  const {file} = await buildFile();
-  saveFile(file);
-};
 
 /* ---------- Per E-Mail senden ----------
    Handy: Teilen-Menü mit angehängter Datei (Mail/Outlook wählen).
@@ -704,72 +693,6 @@ $("btnMail").onclick = async () => {
   $("sigClear").onclick = () => { state.signature = null; state.sigSize = null; save(); show(); };
   show();
 })();
-
-/* ---------- Excel Import ---------- */
-function toTime(v){
-  if(v===undefined || v===null || v==="") return "";
-  if(v instanceof Date) return `${pad(v.getHours())}:${pad(v.getMinutes())}`;
-  if(typeof v === "number"){                       // Excel-Zeit als Bruchteil eines Tages
-    const mins = Math.round((v % 1) * 1440) % 1440; return `${pad(Math.floor(mins/60))}:${pad(mins%60)}`;
-  }
-  const m = String(v).trim().match(/^(\d{1,2})[:.](\d{2})/);
-  return m ? `${pad(+m[1])}:${m[2]}` : "";
-}
-function toKey(v){
-  if(v instanceof Date) return `${v.getFullYear()}-${pad(v.getMonth()+1)}-${pad(v.getDate())}`;
-  if(typeof v === "number"){                       // Excel-Datumszahl
-    const d = new Date(Math.round((v - 25569) * 86400000));
-    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`;
-  }
-  const m = String(v||"").trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-  return m ? `${m[3]}-${pad(+m[2])}-${pad(+m[1])}` : null;
-}
-
-$("btnImport").onclick = () => {
-  if(typeof XLSX === "undefined") return alert("Excel-Bibliothek konnte nicht geladen werden (Internet nötig).");
-  $("fileImport").click();
-};
-$("fileImport").onchange = async ev => {
-  const f = ev.target.files[0]; if(!f) return;
-  ev.target.value = "";
-  try{
-    const wb = XLSX.read(await f.arrayBuffer(), {cellDates:true});
-    const found = {}; let vor = null, nach = null;
-    for(const sn of wb.SheetNames){
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, raw:true, defval:""});
-      let col = null;
-      for(const r of rows){
-        const a = String(r[0]).trim();
-        if(a==="Vorname" && r[1]!=="") vor = String(r[1]).trim();
-        if(a==="Nachname" && r[1]!=="") nach = String(r[1]).trim();
-        if(a==="Datum"){                            // Kopfzeile: Spalten anhand der Namen finden
-          col = {}; r.forEach((h,i)=>col[String(h).trim()] = i); continue;
-        }
-        if(!col) continue;
-        const key = toKey(r[col["Datum"]]); if(!key) continue;
-        const get = n => col[n]===undefined ? "" : r[col[n]];
-        let shift = String(get("Schicht")).trim();
-        if(shift && !SHIFTS.includes(shift)) shift = SHIFTS.find(s=>s.toLowerCase()===shift.toLowerCase()) || "Sonstiges";
-        found[key] = {shift, start:toTime(get("Beginn")), end:toTime(get("Ende")),
-          pStart:toTime(get("Pause von")), pEnd:toTime(get("Pause bis")), note:String(get("Bemerkung")).trim()};
-      }
-    }
-    const keys = Object.keys(found).sort();
-    if(!keys.length) return alert("Keine Daten gefunden. Die Datei braucht eine Zeile mit „Datum | Tag | Schicht | Beginn | Ende | Pause von | Pause bis …“.");
-    const filled = keys.filter(k=>found[k].shift||found[k].start||found[k].note).length;
-    const fmtK = k => k.split("-").reverse().join(".");
-    if(!confirm(`${filled} Einträge gefunden (${fmtK(keys[0])} – ${fmtK(keys.at(-1))}).\nVorhandene Daten in diesem Zeitraum werden überschrieben. Importieren?`)) return;
-    for(const k of keys){ state.entries[k] = found[k]; cleanEntry(k); }
-    if(vor!==null) state.vorname = vor;
-    if(nach!==null) state.nachname = nach;
-    $("vorname").value = state.vorname||""; $("nachname").value = state.nachname||"";
-    const first = keys[0].slice(0,7);
-    if([...$("month").options].some(o=>o.value===first) && !keys.every(k=>k.startsWith($("month").value))){
-      $("month").value = first; state.lastMonth = first;
-    }
-    save(); render();
-  }catch(e){ console.error(e); alert("Die Datei konnte nicht gelesen werden."); }
-};
 
 // Einstellungen
 $("btnSettings").onclick = () => {
