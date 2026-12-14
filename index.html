@@ -33,9 +33,9 @@
   th{font-size:12px;color:var(--muted);font-weight:600;background:#fafbfc;position:sticky;top:0;z-index:1;white-space:nowrap}
   td{white-space:nowrap}
   td input,td select{width:100%}
-  td.c-shift{min-width:165px;width:22%}
-  td.c-time{min-width:100px;width:10%}
-  td.c-note{min-width:130px;width:20%}
+  td.c-shift{min-width:150px;width:12%}
+  td.c-time{min-width:100px;width:8%}
+  td.c-note{min-width:150px;width:40%}
   td.c-over{min-width:90px}
   tr.we td{background:var(--we)}
   tr.today td:first-child{box-shadow:inset 3px 0 var(--accent)}
@@ -89,15 +89,16 @@
     input[type=time]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;text-align:left;line-height:24px}
     /* kompakter, fester Kopf */
     header{position:sticky;top:0;z-index:20;padding:8px 10px;padding-top:calc(8px + env(safe-area-inset-top));
-      display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+      display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
     header h1{display:none}
     header .spacer{display:none}
     header .lt{display:none}
-    header label.l-vor,header label.l-nach{grid-column:span 2}
+    header label.l-vor,header label.l-nach{grid-column:span 5}
+    header button{grid-column:span 2}
     header label.l-month{grid-column:1 / -1}
     header input,header select,label.inline{width:100%;min-width:0}
     header input,header select{min-height:40px;padding:6px 8px}
-    header button{width:100%;min-height:38px;padding:6px 4px;font-size:14px;white-space:nowrap}
+    header button{width:100%;min-height:38px;padding:6px 2px;font-size:13px;white-space:nowrap}
     header .long{display:none} header .short{display:inline}
     label.inline{display:block}
     main{padding:0 8px 90px;margin-top:10px;gap:12px}
@@ -165,6 +166,7 @@
   <button id="btnSettings" class="noprint"><span class="long">Einstellungen</span><span class="short">⚙ Einst.</span></button>
   <button id="btnImport" class="noprint"><span class="long">Excel importieren</span><span class="short">Import</span></button>
   <button id="btnExport" class="noprint"><span class="long">Excel exportieren</span><span class="short">Export</span></button>
+  <button id="btnMail" class="noprint"><span class="long">✉ Per E-Mail senden</span><span class="short">✉ Mail</span></button>
   <button id="btnPrint" class="primary noprint"><span class="long">Drucken / PDF</span><span class="short">PDF</span></button>
   <input type="file" id="fileImport" accept=".xlsx,.xls" hidden>
 </header>
@@ -216,6 +218,9 @@
   <h2>Einstellungen</h2>
   <label class="inline" style="margin-bottom:12px">Sollstunden pro Tag (Mo–Fr)
     <input id="soll" type="number" step="0.25" min="0" style="width:90px">
+  </label>
+  <label class="inline" style="margin-bottom:12px;flex-wrap:wrap">E-Mail-Empfänger (Spesenkarte)
+    <input id="mailTo" type="email" inputmode="email" placeholder="z. B. lohn@firma.de" style="width:260px;max-width:100%">
   </label>
   <p class="muted">Standardzeiten werden beim Auswählen der Schicht automatisch eingetragen. „Gutschrift“ = Tag zählt mit den Sollstunden, ohne Zeiten (z. B. Urlaub, Krank). „Keine Ü-Std.“ = an diesem Tag entstehen keine Überstunden (z. B. Feiertag Dienst). „Wochenend-Satz“ = Stunden werden mit dem Wochenend-/Sonntagssatz bezahlt statt als Überstunden (z. B. Wochenende Dienst).</p>
   <div class="grid" id="settingsGrid">
@@ -562,8 +567,7 @@ function monthSheet(y, m){
   return {ws, sumH, sumO};
 }
 
-$("btnExport").onclick = () => {
-  if(typeof XLSX === "undefined") return alert("Excel-Bibliothek konnte nicht geladen werden (Internet nötig).");
+function buildWorkbook(){
   const v = $("month").value, wb = XLSX.utils.book_new();
   const overview = [["Vorname", state.vorname||""],["Nachname", state.nachname||""],[],["Monat","Stunden","Überstunden"]];
   for(const [y,m] of monthsOf(v)){
@@ -583,7 +587,38 @@ $("btnExport").onclick = () => {
   const [yy, mm] = v.split("-");
   const zeitraum = isYear(v) ? yy : `${MONTHS[Number(mm)-1]}_${yy}`;
   const parts = ["Spesenkarte", state.vorname, state.nachname, zeitraum].map(x=>String(x||"").trim()).filter(Boolean);
-  XLSX.writeFile(wb, parts.join("_").replace(/\s+/g,"_") + ".xlsx");
+  const label = isYear(v) ? yy : `${MONTHS[Number(mm)-1]} ${yy}`;
+  return {wb, fileName: parts.join("_").replace(/\s+/g,"_") + ".xlsx", label};
+}
+const xlsxMissing = () => typeof XLSX === "undefined" && (alert("Excel-Bibliothek konnte nicht geladen werden (Internet nötig)."), true);
+
+$("btnExport").onclick = () => {
+  if(xlsxMissing()) return;
+  const {wb, fileName} = buildWorkbook();
+  XLSX.writeFile(wb, fileName);
+};
+
+/* ---------- Per E-Mail senden ----------
+   Handy: Teilen-Menü mit angehängter Datei (Mail/Outlook wählen).
+   Computer: Datei wird heruntergeladen und das Mailprogramm öffnet sich mit Empfänger, Betreff und Text. */
+$("btnMail").onclick = async () => {
+  if(xlsxMissing()) return;
+  const {wb, fileName, label} = buildWorkbook();
+  const name = [state.vorname, state.nachname].filter(Boolean).join(" ");
+  const subject = `Spesenkarte ${name} ${label}`.replace(/\s+/g," ").trim();
+  const body = `Hallo,\n\nanbei meine Spesenkarte für ${label}.\n\nViele Grüße\n${name}`;
+  const data = XLSX.write(wb, {bookType:"xlsx", type:"array"});
+  const file = new File([data], fileName, {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  const touch = matchMedia("(pointer:coarse)").matches;
+  if(touch && navigator.canShare && navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file], title:subject, text:body}); return; }
+    catch(e){ if(e.name === "AbortError") return; }    // abgebrochen → nichts tun
+  }
+  XLSX.writeFile(wb, fileName);
+  const to = state.settings.mailTo || "";
+  setTimeout(() => {
+    location.href = `mailto:${encodeURIComponent(to).replace("%40","@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body + "\n\n(Datei im Download-Ordner: " + fileName + " – bitte anhängen)")}`;
+  }, 400);
 };
 
 /* ---------- Excel Import ---------- */
@@ -655,6 +690,7 @@ $("fileImport").onchange = async ev => {
 // Einstellungen
 $("btnSettings").onclick = () => {
   $("soll").value = state.settings.soll;
+  $("mailTo").value = state.settings.mailTo || "";
   const g = $("settingsGrid");
   g.querySelectorAll(".dyn").forEach(n=>n.remove());
   for(const s of SHIFTS){
@@ -681,6 +717,7 @@ $("btnSettings").onclick = () => {
 $("dlgCancel").onclick = () => $("dlg").close();
 $("dlgSave").onclick = () => {
   state.settings.soll = Number($("soll").value)||0;
+  state.settings.mailTo = $("mailTo").value.trim();
   const sh = {};
   $("settingsGrid").querySelectorAll("[data-s]").forEach(el=>{
     const s = el.dataset.s; sh[s] = sh[s] || {credit:false};
