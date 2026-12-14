@@ -388,8 +388,11 @@ $("btnExport").onclick = () => {
     XLSX.utils.book_append_sheet(wb, ws, "Übersicht");
     wb.SheetNames.unshift(wb.SheetNames.pop());   // Übersicht zuerst
   }
-  const name = [state.nachname, state.vorname].filter(Boolean).join("_");
-  XLSX.writeFile(wb, `Arbeitszeit_${v}${name ? "_" + name : ""}.xlsx`.replace(/\s+/g,"_"));
+  // z. B. Spesenkarte_Anwar_Abo_Saad_Dezember_2026.xlsx  /  Spesenkarte_Anwar_Abo_Saad_2026.xlsx
+  const [yy, mm] = v.split("-");
+  const zeitraum = isYear(v) ? yy : `${MONTHS[Number(mm)-1]}_${yy}`;
+  const parts = ["Spesenkarte", state.vorname, state.nachname, zeitraum].map(x=>String(x||"").trim()).filter(Boolean);
+  XLSX.writeFile(wb, parts.join("_").replace(/\s+/g,"_") + ".xlsx");
 };
 
 /* ---------- Excel Import ---------- */
