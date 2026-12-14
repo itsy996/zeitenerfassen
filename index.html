@@ -78,11 +78,12 @@
   .pchk{display:contents}
   body{overflow-x:hidden;overflow-x:clip}   /* clip: lässt sticky-Kopf auf dem iPhone funktionieren */
   .short{display:none}
-  #sigPad{display:block;width:100%;height:130px;border:1px dashed #c4cad4;border-radius:8px;background:#fff;touch-action:none;cursor:crosshair}
-  #sigImg{display:none;max-width:100%;max-height:90px}
+  #sigBox{display:flex;align-items:center;justify-content:center;min-height:100px;border:1px dashed #c4cad4;border-radius:8px;background:#fff;padding:8px}
+  #sigImg{display:none;max-width:100%;max-height:100px}
+  #sigImg[src]{display:block}
   .sigbar{display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px}
   .sigbar button{min-height:32px;padding:4px 10px}
-  @media print{ #sigImg[src]{display:block} #sigCard{break-inside:avoid} }
+  @media print{ #sigBox{border:0} #sigCard{break-inside:avoid} }
   .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 
   @media (max-width:1000px){ main{grid-template-columns:1fr} .wrap{max-height:none} }
@@ -215,12 +216,13 @@
     </div>
     <div class="card" id="sigCard">
       <h2>Unterschrift</h2>
-      <canvas id="sigPad" class="noprint"></canvas>
-      <img id="sigImg" alt="Unterschrift">
+      <div id="sigBox"><img id="sigImg" alt="Unterschrift"><span class="muted noprint" id="sigEmpty">Noch keine Unterschrift</span></div>
       <div class="sigbar noprint">
-        <span class="muted" id="sigHint">Mit Finger oder Maus unterschreiben</span>
+        <button id="sigUpload" type="button" class="primary">Bild hochladen</button>
         <button id="sigClear" type="button">Löschen</button>
       </div>
+      <p class="muted noprint" id="sigHint">PNG oder JPG – wird in Excel in Zelle C40 eingefügt.</p>
+      <input type="file" id="sigFile" accept="image/*" hidden>
     </div>
     <div class="card noprint">
       <button id="btnClear" style="width:100%">Zeitraum leeren</button>
@@ -598,7 +600,9 @@ function fillMonthSheet(ws, y, m, sigId){
   sum.font = {bold:true}; sum.getCell(8).numFmt = sum.getCell(9).numFmt = "0.00";
   if(sigId !== null){
     ws.getRow(40).height = 50;
-    ws.addImage(sigId, {tl:{col:2, row:39}, ext:{width:220, height:66}});   // C40
+    const sz = state.sigSize || {w:3, h:1};                                   // Seitenverhältnis beibehalten
+    let h = 60, w = h * sz.w / sz.h; if(w > 260){ w = 260; h = w * sz.h / sz.w; }
+    ws.addImage(sigId, {tl:{col:2, row:39}, ext:{width:Math.round(w), height:Math.round(h)}});   // C40
   }
   return {sumH, sumO};
 }
@@ -675,55 +679,30 @@ $("btnMail").onclick = async () => {
   setTimeout(() => { location.href = `mailto:${to}?${q}`; }, 400);
 };
 
-/* ---------- Unterschrift ---------- */
+/* ---------- Unterschrift (als Bild) ---------- */
 (function signature(){
-  const cv = $("sigPad"), ctx = cv.getContext("2d");
-  let drawing = false, dirty = false, last = null;
-  function size(){
-    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    if(!r.width) return;
-    cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr);
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    ctx.lineWidth = 2.2; ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = "#1a2a6c";
-    if(state.signature){
-      const img = new Image();
-      img.onload = () => { const s = Math.min(r.width/img.width, r.height/img.height, 1);
-        ctx.drawImage(img, (r.width-img.width*s)/2, (r.height-img.height*s)/2, img.width*s, img.height*s); };
-      img.src = state.signature;
-    }
-  }
-  const pos = ev => { const r = cv.getBoundingClientRect(); return {x: ev.clientX - r.left, y: ev.clientY - r.top}; };
-  cv.addEventListener("pointerdown", ev => {
-    ev.preventDefault(); cv.setPointerCapture(ev.pointerId);
-    if(state.signature && !dirty){ ctx.clearRect(0,0,cv.width,cv.height); }   // neue Unterschrift ersetzt die alte
-    drawing = true; dirty = true; last = pos(ev);
-    ctx.beginPath(); ctx.arc(last.x, last.y, 1.1, 0, Math.PI*2); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
-  });
-  cv.addEventListener("pointermove", ev => {
-    if(!drawing) return; ev.preventDefault();
-    const p = pos(ev); ctx.beginPath(); ctx.moveTo(last.x,last.y); ctx.lineTo(p.x,p.y); ctx.stroke(); last = p;
-  });
-  const end = () => { if(!drawing) return; drawing = false; store(); };
-  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end); cv.addEventListener("pointerleave", end);
-
-  // Nur den beschriebenen Bereich speichern (zugeschnitten, transparenter Hintergrund)
-  function store(){
-    const {width:w, height:h} = cv, data = ctx.getImageData(0,0,w,h).data;
-    let x1=w, y1=h, x2=-1, y2=-1;
-    for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(data[(y*w+x)*4+3]>10){ if(x<x1)x1=x; if(x>x2)x2=x; if(y<y1)y1=y; if(y>y2)y2=y; }
-    if(x2<0) return;
-    const pad2 = 6, cw = x2-x1+1+pad2*2, ch = y2-y1+1+pad2*2;
-    const out = document.createElement("canvas"); out.width = cw; out.height = ch;
-    out.getContext("2d").drawImage(cv, x1-pad2, y1-pad2, cw, ch, 0, 0, cw, ch);
-    state.signature = out.toDataURL("image/png"); save(); show();
-  }
   function show(){
     if(state.signature) $("sigImg").src = state.signature; else $("sigImg").removeAttribute("src");
-    $("sigHint").textContent = state.signature ? "Gespeichert ✓ – wird in Excel (C40) eingefügt" : "Mit Finger oder Maus unterschreiben";
+    $("sigEmpty").style.display = state.signature ? "none" : "";
   }
-  $("sigClear").onclick = () => { state.signature = null; dirty = false; ctx.clearRect(0,0,cv.width,cv.height); save(); show(); };
-  window.addEventListener("resize", () => { dirty = false; size(); });
-  size(); show();
+  $("sigUpload").onclick = () => $("sigFile").click();
+  $("sigFile").onchange = ev => {
+    const f = ev.target.files[0]; ev.target.value = ""; if(!f) return;
+    const url = URL.createObjectURL(f), img = new Image();
+    img.onload = () => {
+      // verkleinern (max. 600 px breit) und als PNG speichern
+      const sc = Math.min(1, 600/img.width, 300/img.height);
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width*sc); c.height = Math.round(img.height*sc);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      state.signature = c.toDataURL("image/png"); state.sigSize = {w:c.width, h:c.height}; save(); show();
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); alert("Das Bild konnte nicht gelesen werden."); };
+    img.src = url;
+  };
+  $("sigClear").onclick = () => { state.signature = null; state.sigSize = null; save(); show(); };
+  show();
 })();
 
 /* ---------- Excel Import ---------- */
