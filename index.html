@@ -593,10 +593,18 @@ function fillMonthSheet(ws, y, m, sigId){
   const sum = ws.addRow(["Summe","","","","","","", +sumH.toFixed(2), +sumO.toFixed(2), ""]);
   sum.font = {bold:true}; sum.getCell(8).numFmt = sum.getCell(9).numFmt = "0.00";
   if(sigId !== null){
-    ws.getRow(40).height = 50;
-    const sz = state.sigSize || {w:3, h:1};                                   // Seitenverhältnis beibehalten
-    let h = 60, w = h * sz.w / sz.h; if(w > 260){ w = 260; h = w * sz.h / sz.w; }
-    ws.addImage(sigId, {tl:{col:2, row:39}, ext:{width:Math.round(w), height:Math.round(h)}});   // C40
+    // Bild fest in Zelle C40: an den Zellrändern verankert, wandert und skaliert mit der Zelle
+    const ROW_PT = 54, rowPx = ROW_PT * 96 / 72;            // Zeilenhöhe 54 pt ≈ 72 px
+    const colPx = Math.floor(ws.getColumn(3).width * 7 + 5);  // Spalte C in Pixel
+    ws.getRow(40).height = ROW_PT;
+    const sz = state.sigSize || {w:3, h:1};
+    const sc = Math.min((colPx - 8) / sz.w, (rowPx - 8) / sz.h);
+    const iw = sz.w * sc, ih = sz.h * sc;
+    const EMU = 9525, ox = Math.round((colPx - iw) / 2 * EMU), oy = Math.round((rowPx - ih) / 2 * EMU);   // zentriert
+    ws.addImage(sigId, {
+      tl:{nativeCol:2, nativeColOff:ox, nativeRow:39, nativeRowOff:oy},
+      br:{nativeCol:2, nativeColOff:ox + Math.round(iw*EMU), nativeRow:39, nativeRowOff:oy + Math.round(ih*EMU)},
+      editAs:"twoCell"});
   }
   return {sumH, sumO};
 }
